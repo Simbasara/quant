@@ -8,9 +8,31 @@ from quant_research.schemas.common import (
     ValidationResult,
     blocker,
     parse_iso_date,
-    require_list,
     require_non_empty,
 )
+
+
+def _dict_or_empty(value: object) -> dict[str, Any]:
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def _get_mapping_value(value: object, key: str) -> object:
+    return value.get(key) if isinstance(value, dict) else None
+
+
+def _require_bool(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
+    if not isinstance(value, bool):
+        issues.append(blocker(field_name, f"{field_name} must be a boolean"))
+
+
+def _require_non_negative_number(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
+    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+        issues.append(blocker(field_name, f"{field_name} must be a non-negative number"))
+
+
+def _require_positive_int(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        issues.append(blocker(field_name, f"{field_name} must be a positive integer"))
 
 
 @dataclass(frozen=True)
@@ -32,6 +54,7 @@ class ResearchConfigSchema:
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "ResearchConfigSchema":
+        payload = payload if isinstance(payload, dict) else {}
         universe = payload.get("universe")
         factor = payload.get("factor")
         forward_returns = payload.get("forward_returns")
@@ -45,15 +68,15 @@ class ResearchConfigSchema:
             research_name=payload.get("research_name", ""),
             hypothesis=payload.get("hypothesis", ""),
             market=payload.get("market", ""),
-            universe=dict(universe) if isinstance(universe, dict) else {},
+            universe=_dict_or_empty(universe),
             start_date=payload.get("start_date", ""),
             end_date=payload.get("end_date", ""),
             frequency=payload.get("frequency", ""),
-            factor=dict(factor) if isinstance(factor, dict) else {},
+            factor=_dict_or_empty(factor),
             forward_returns=list(forward_returns) if isinstance(forward_returns, list) else [],
-            costs=dict(costs) if isinstance(costs, dict) else {},
-            rebalance=dict(rebalance) if isinstance(rebalance, dict) else {},
-            neutralization=dict(neutralization) if isinstance(neutralization, dict) else {},
+            costs=_dict_or_empty(costs),
+            rebalance=_dict_or_empty(rebalance),
+            neutralization=_dict_or_empty(neutralization),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -82,29 +105,25 @@ class ResearchConfigSchema:
         require_non_empty("hypothesis", self.hypothesis, issues)
         require_non_empty("market", self.market, issues)
         require_non_empty("frequency", self.frequency, issues)
-        require_non_empty("universe.type", self.universe.get("type"), issues)
-        require_non_empty("universe.value", self.universe.get("value"), issues)
-        require_non_empty("factor.module", self.factor.get("module"), issues)
-        require_non_empty("factor.function", self.factor.get("function"), issues)
-        require_list("forward_returns", self.forward_returns, issues)
-        require_non_empty("costs.commission_bps", self.costs.get("commission_bps"), issues)
-        require_non_empty("costs.slippage_bps", self.costs.get("slippage_bps"), issues)
-        require_non_empty("rebalance.frequency", self.rebalance.get("frequency"), issues)
-        require_non_empty("neutralization.industry", self.neutralization.get("industry"), issues)
-        require_non_empty("neutralization.market_cap", self.neutralization.get("market_cap"), issues)
+        require_non_empty("universe.type", _get_mapping_value(self.universe, "type"), issues)
+        require_non_empty("universe.value", _get_mapping_value(self.universe, "value"), issues)
+        require_non_empty("factor.module", _get_mapping_value(self.factor, "module"), issues)
+        require_non_empty("factor.function", _get_mapping_value(self.factor, "function"), issues)
+        if not isinstance(self.forward_returns, list) or not self.forward_returns or any(
+            isinstance(value, bool) or not isinstance(value, int) or value < 1 for value in self.forward_returns
+        ):
+            issues.append(blocker("forward_returns", "forward_returns must be a non-empty list of positive integers"))
+        _require_non_negative_number("costs.commission_bps", _get_mapping_value(self.costs, "commission_bps"), issues)
+        _require_non_negative_number("costs.slippage_bps", _get_mapping_value(self.costs, "slippage_bps"), issues)
+        require_non_empty("rebalance.frequency", _get_mapping_value(self.rebalance, "frequency"), issues)
+        _require_bool("neutralization.industry", _get_mapping_value(self.neutralization, "industry"), issues)
+        _require_bool("neutralization.market_cap", _get_mapping_value(self.neutralization, "market_cap"), issues)
 
         start = parse_iso_date("start_date", self.start_date, issues)
         end = parse_iso_date("end_date", self.end_date, issues)
         if start and end and start > end:
             issues.append(blocker("date_range", "start_date must be less than or equal to end_date"))
 
-        rebalance_groups = self.rebalance.get("groups")
-        if (
-            rebalance_groups is None
-            or isinstance(rebalance_groups, bool)
-            or not isinstance(rebalance_groups, int | float)
-            or rebalance_groups < 1
-        ):
-            issues.append(blocker("rebalance.groups", "rebalance.groups must be greater than zero"))
+        _require_positive_int("rebalance.groups", _get_mapping_value(self.rebalance, "groups"), issues)
 
         return ValidationResult(issues)

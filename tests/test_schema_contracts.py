@@ -240,6 +240,85 @@ class SchemaContractTests(unittest.TestCase):
         self.assertIn("neutralization.industry", fields)
         self.assertIn("neutralization.market_cap", fields)
 
+    def test_research_config_from_dict_accepts_non_dict_roots_without_raising(self):
+        from quant_research.schemas import ResearchConfigSchema
+
+        for payload in (None, [], "bad", 3):
+            with self.subTest(payload=payload):
+                schema = ResearchConfigSchema.from_dict(payload)
+                result = schema.validate()
+
+                self.assertTrue(result.has_blockers)
+
+    def test_research_config_direct_malformed_sections_validate_without_raising(self):
+        from quant_research.schemas import ResearchConfigSchema
+
+        schema = ResearchConfigSchema(
+            schema_version="1.0",
+            research_id="research-001",
+            research_name="Five day reversal",
+            hypothesis="Recent losers mean revert over one week",
+            market="cn_a",
+            universe="bad",
+            start_date="2024-01-01",
+            end_date="2024-12-31",
+            frequency="1d",
+            factor="bad",
+            forward_returns=5,
+            costs="bad",
+            rebalance="bad",
+            neutralization="bad",
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("universe.type", fields)
+        self.assertIn("universe.value", fields)
+        self.assertIn("factor.module", fields)
+        self.assertIn("factor.function", fields)
+        self.assertIn("forward_returns", fields)
+        self.assertIn("costs.commission_bps", fields)
+        self.assertIn("costs.slippage_bps", fields)
+        self.assertIn("rebalance.frequency", fields)
+        self.assertIn("rebalance.groups", fields)
+        self.assertIn("neutralization.industry", fields)
+        self.assertIn("neutralization.market_cap", fields)
+
+    def test_research_config_enforces_strict_scalar_types(self):
+        from quant_research.schemas import ResearchConfigSchema
+
+        schema = ResearchConfigSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "research_name": "Five day reversal",
+                "hypothesis": "Recent losers mean revert over one week",
+                "market": "cn_a",
+                "universe": {"type": "index", "value": "000300.SH"},
+                "start_date": "2024-01-01",
+                "end_date": "2024-12-31",
+                "frequency": "1d",
+                "factor": {"module": "factors.reversal", "function": "build_factor", "parameters": {"window": 5}},
+                "forward_returns": ["5"],
+                "costs": {"commission_bps": "3.0", "slippage_bps": True},
+                "rebalance": {"frequency": "5d", "groups": 1.5},
+                "neutralization": {"industry": "yes", "market_cap": 0},
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("forward_returns", fields)
+        self.assertIn("costs.commission_bps", fields)
+        self.assertIn("costs.slippage_bps", fields)
+        self.assertIn("rebalance.groups", fields)
+        self.assertIn("neutralization.industry", fields)
+        self.assertIn("neutralization.market_cap", fields)
+
 
 if __name__ == "__main__":
     unittest.main()
