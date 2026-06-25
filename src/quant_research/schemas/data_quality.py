@@ -31,12 +31,12 @@ def _require_bool(field_name: str, value: object, issues: list[ValidationIssue])
         issues.append(blocker(field_name, f"{field_name} must be a boolean"))
 
 
-def _require_non_empty_string_list(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
-    if not isinstance(value, list) or not value:
-        issues.append(blocker(field_name, f"{field_name} must be a non-empty list of non-empty strings"))
+def _require_string_list(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
+    if not isinstance(value, list):
+        issues.append(blocker(field_name, f"{field_name} must be a list of non-empty strings"))
         return
     if any(not isinstance(item, str) or item == "" for item in value):
-        issues.append(blocker(field_name, f"{field_name} must be a non-empty list of non-empty strings"))
+        issues.append(blocker(field_name, f"{field_name} must be a list of non-empty strings"))
 
 
 def validate_check_fields(prefix: str, check: object, issues: list[ValidationIssue]) -> None:
@@ -45,8 +45,8 @@ def validate_check_fields(prefix: str, check: object, issues: list[ValidationIss
     if not isinstance(severity, str) or severity not in VALID_SEVERITIES:
         issues.append(blocker(f"{prefix}.severity", f"{prefix}.severity must be one of blocker, warning, info"))
     _require_bool(f"{prefix}.passed", _check_value(check, "passed"), issues)
-    _require_non_empty_string_list(f"{prefix}.affected_dates", _check_value(check, "affected_dates"), issues)
-    _require_non_empty_string_list(f"{prefix}.affected_assets", _check_value(check, "affected_assets"), issues)
+    _require_string_list(f"{prefix}.affected_dates", _check_value(check, "affected_dates"), issues)
+    _require_string_list(f"{prefix}.affected_assets", _check_value(check, "affected_assets"), issues)
     _require_non_empty_string(f"{prefix}.evidence", _check_value(check, "evidence"), issues)
     _require_non_empty_string(f"{prefix}.recommendation", _check_value(check, "recommendation"), issues)
 

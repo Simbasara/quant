@@ -406,6 +406,31 @@ class SchemaContractTests(unittest.TestCase):
         self.assertTrue(result.has_blockers)
         self.assertEqual(result.issues[0].field, "checks[0].severity")
 
+    def test_data_quality_and_lookahead_allow_empty_affected_lists_for_passed_checks(self):
+        from quant_research.schemas import DataQualitySchema, LookaheadReportSchema
+
+        payload = {
+            "schema_version": "1.0",
+            "research_id": "research-001",
+            "checks": [
+                {
+                    "check_name": "missing_close",
+                    "severity": "info",
+                    "passed": True,
+                    "affected_dates": [],
+                    "affected_assets": [],
+                    "evidence": "no missing close values",
+                    "recommendation": "no action required",
+                }
+            ],
+        }
+
+        for schema_type in (DataQualitySchema, LookaheadReportSchema):
+            with self.subTest(schema_type=schema_type.__name__):
+                schema = schema_type.from_dict(payload)
+
+                self.assertTrue(schema.validate().passed)
+
     def test_data_quality_and_lookahead_from_dict_accept_non_dict_roots_without_raising(self):
         from quant_research.schemas import DataQualitySchema, LookaheadReportSchema
 
