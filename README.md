@@ -41,9 +41,9 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_daily \
 
 三大表使用一张统一表 `fact_financial_statement` 存储：
 
-- `income`
-- `balancesheet`
-- `cashflow`
+- `income`，数据源接口为 `income_vip`
+- `balancesheet`，数据源接口为 `balancesheet_vip`
+- `cashflow`，数据源接口为 `cashflow_vip`
 
 结构化列用于查询和去重，完整 Tushare 原始字段保存在 `payload JSONB`。
 
@@ -64,5 +64,5 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_financials \
 ```bash
 /opt/homebrew/opt/postgresql@17/bin/psql \
   'postgresql://simba@localhost:5432/quant_research' \
-  -c "select statement_type, count(*), min(end_date), max(end_date) from fact_financial_statement where ts_code='002594.SZ' group by statement_type order by statement_type;"
+  -c "select statement_type, source_api, count(*), min(end_date), max(end_date) from fact_financial_statement where ts_code='002594.SZ' group by statement_type, source_api order by statement_type;"
 ```

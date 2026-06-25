@@ -5,6 +5,7 @@ from quant_research.financial_statement import (
     build_financial_statement_upsert_sql,
     normalize_financial_statement_rows,
 )
+from quant_research.tushare_financials import tushare_api_name_for_statement_type
 
 
 class FinancialStatementMvpTests(unittest.TestCase):
@@ -92,6 +93,11 @@ class FinancialStatementMvpTests(unittest.TestCase):
         )
 
         self.assertNotEqual(rows[0]["statement_uid"], rows[1]["statement_uid"])
+
+    def test_financial_statements_use_vip_tushare_apis(self):
+        self.assertEqual(tushare_api_name_for_statement_type("income"), "income_vip")
+        self.assertEqual(tushare_api_name_for_statement_type("balancesheet"), "balancesheet_vip")
+        self.assertEqual(tushare_api_name_for_statement_type("cashflow"), "cashflow_vip")
 
 
 if __name__ == "__main__":

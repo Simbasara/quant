@@ -141,11 +141,12 @@ MVP 必须覆盖：
 
 ### 7.4 财务三大表 MVP
 
-为支持后续基本面因子研究，当前 MVP 增加一张统一财务表 `fact_financial_statement`，用于保存 Tushare 的 `income`、`balancesheet`、`cashflow` 三类接口返回数据。
+为支持后续基本面因子研究，当前 MVP 增加一张统一财务表 `fact_financial_statement`，用于保存 Tushare 的 `income_vip`、`balancesheet_vip`、`cashflow_vip` 三类 VIP 接口返回数据。用户具备 5000 积分权限，后续财务数据默认使用 VIP 接口。
 
 设计要求：
 
-- 三大表共用一张表，通过 `statement_type` 区分。
+- 三大表共用一张表，通过 `statement_type` 区分，取值保持为 `income`、`balancesheet`、`cashflow`。
+- 实际 Tushare 接口名记录在 `source_api`，取值为 `income_vip`、`balancesheet_vip`、`cashflow_vip`。
 - `ts_code`、`ann_date`、`f_ann_date`、`end_date`、`report_type`、`comp_type`、`end_type`、`update_flag` 用于版本识别。
 - 完整原始字段保存到 `payload JSONB`。
 - MVP 只做原始入库，不做财务字段宽表展开、公告日可得性门禁或财务因子计算。

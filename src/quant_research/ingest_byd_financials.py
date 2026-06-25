@@ -13,7 +13,7 @@ from quant_research.financial_statement import (
     normalize_financial_statement_rows,
 )
 from quant_research.stock_daily import build_finish_ingestion_run_sql, build_start_ingestion_run_sql
-from quant_research.tushare_financials import fetch_financial_statement_rows
+from quant_research.tushare_financials import fetch_financial_statement_rows, tushare_api_name_for_statement_type
 
 
 DEFAULT_DATABASE_URL = "postgresql://simba@localhost:5432/quant_research"
@@ -65,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
             row_count = 0
             statement_counts: dict[str, int] = {}
             for statement_type in SUPPORTED_STATEMENT_TYPES:
+                source_api = tushare_api_name_for_statement_type(statement_type)
                 raw_rows = fetch_financial_statement_rows(
                     token=token,
                     statement_type=statement_type,
@@ -77,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
                     rows=raw_rows,
                     sync_batch_id=sync_batch_id,
                     ingested_at=ingested_at,
+                    source_api=source_api,
                 )
                 inserted = upsert_financial_statement_rows(connection, rows)
                 statement_counts[statement_type] = inserted

@@ -20,6 +20,7 @@
 - 技术方向：Python 生态优先，面向 pandas / polars / numpy / scipy / statsmodels / vectorbt 或自研回测接口。
 - 资产市场：暂定 A 股。
 - 数据源：Tushare。
+- 财务数据源接口：三大表使用 Tushare VIP 接口 `income_vip`、`balancesheet_vip`、`cashflow_vip`。
 - 因子定义：Python 函数优先，后续可扩展表达式 DSL、YAML 配置和自然语言生成。
 - 回测粒度：日频截面因子研究优先，后续再扩展分钟级或事件驱动回测。
 - 因子库存储：本地 PostgreSQL。

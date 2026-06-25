@@ -106,6 +106,7 @@ def normalize_financial_statement_rows(
     rows: Iterable[dict[str, Any]],
     sync_batch_id: str,
     ingested_at: datetime,
+    source_api: str | None = None,
 ) -> list[dict[str, Any]]:
     if statement_type not in SUPPORTED_STATEMENT_TYPES:
         raise ValueError(f"unsupported statement_type: {statement_type}")
@@ -138,7 +139,7 @@ def normalize_financial_statement_rows(
                 "comp_type": comp_type,
                 "payload": payload,
                 "source": "tushare",
-                "source_api": statement_type,
+                "source_api": source_api or statement_type,
                 "sync_batch_id": sync_batch_id,
                 "ingested_at": ingested_at,
                 "updated_at": ingested_at,
