@@ -58,8 +58,14 @@ class ReportManifestSchema:
         if not isinstance(self.artifact_paths, dict):
             issues.append(blocker("artifact_paths", "artifact_paths must be a dict"))
         artifact_paths = _dict_or_empty(self.artifact_paths)
+        for key, value in artifact_paths.items():
+            if not isinstance(key, str) or not key:
+                issues.append(blocker("artifact_paths.<key>", "artifact_paths keys must be non-empty strings"))
+                continue
+            _require_non_empty_string(f"artifact_paths.{key}", value, issues)
         for key in REQUIRED_ARTIFACT_KEYS:
-            _require_non_empty_string(f"artifact_paths.{key}", artifact_paths.get(key), issues)
+            if key not in artifact_paths:
+                _require_non_empty_string(f"artifact_paths.{key}", None, issues)
 
         if not isinstance(self.summary, dict):
             issues.append(blocker("summary", "summary must be a dict"))

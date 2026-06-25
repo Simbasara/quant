@@ -805,6 +805,53 @@ class SchemaContractTests(unittest.TestCase):
         self.assertIn("artifact_paths.factor_values", fields)
         self.assertIn("artifact_paths.lookahead_report", fields)
 
+    def test_report_manifest_validates_extra_artifact_path_values(self):
+        from quant_research.schemas import ReportManifestSchema
+
+        schema = ReportManifestSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "markdown_path": "artifacts/research-001/research_report.md",
+                "config_path": "artifacts/research-001/research_config.yaml",
+                "artifact_paths": {
+                    "data_quality": "artifacts/research-001/data_quality.json",
+                    "factor_values": "artifacts/research-001/factor_values.parquet",
+                    "lookahead_report": "artifacts/research-001/lookahead_report.json",
+                    "chart_ic": [],
+                    "report_html": "",
+                },
+                "summary": {},
+            }
+        )
+
+        fields = {issue.field for issue in schema.validate().issues}
+        self.assertIn("artifact_paths.chart_ic", fields)
+        self.assertIn("artifact_paths.report_html", fields)
+
+    def test_report_manifest_validates_extra_artifact_path_keys(self):
+        from quant_research.schemas import ReportManifestSchema
+
+        schema = ReportManifestSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "markdown_path": "artifacts/research-001/research_report.md",
+                "config_path": "artifacts/research-001/research_config.yaml",
+                "artifact_paths": {
+                    "data_quality": "artifacts/research-001/data_quality.json",
+                    "factor_values": "artifacts/research-001/factor_values.parquet",
+                    "lookahead_report": "artifacts/research-001/lookahead_report.json",
+                    "": "artifacts/research-001/chart_ic.png",
+                    False: "artifacts/research-001/report.html",
+                },
+                "summary": {},
+            }
+        )
+
+        fields = {issue.field for issue in schema.validate().issues}
+        self.assertIn("artifact_paths.<key>", fields)
+
     def test_report_manifest_malformed_summary_validate_and_serialize_without_raising(self):
         from quant_research.schemas import ReportManifestSchema
 
