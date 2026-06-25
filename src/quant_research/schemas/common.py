@@ -52,6 +52,9 @@ def parse_iso_date(field_name: str, value: str | date | None, issues: list[Valid
     if not value:
         issues.append(blocker(field_name, f"{field_name} is required"))
         return None
+    if not isinstance(value, str):
+        issues.append(blocker(field_name, f"{field_name} must be an ISO date"))
+        return None
     try:
         return date.fromisoformat(value)
     except ValueError:
