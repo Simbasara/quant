@@ -37,6 +37,41 @@ FINANCIAL_STATEMENT_TABLES = {
 IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
+FINANCIAL_STATEMENT_TABLE_COMMENTS = {
+    "income": "利润表事实表，原始数据来自 Tushare income_vip 接口",
+    "balancesheet": "资产负债表事实表，原始数据来自 Tushare balancesheet_vip 接口",
+    "cashflow": "现金流量表事实表，原始数据来自 Tushare cashflow_vip 接口",
+    "forecast": "业绩预告事实表，原始数据来自 Tushare forecast_vip 接口",
+    "express": "业绩快报事实表，原始数据来自 Tushare express_vip 接口",
+    "dividend": "分红送股事实表，原始数据来自 Tushare dividend 接口",
+    "fina_indicator": "财务指标事实表，原始数据来自 Tushare fina_indicator_vip 接口",
+    "fina_audit": "财务审计意见事实表，原始数据来自 Tushare fina_audit 接口",
+    "fina_mainbz": "主营业务构成事实表，原始数据来自 Tushare fina_mainbz 接口",
+    "disclosure_date": "财报披露日期事实表，原始数据来自 Tushare disclosure_date 接口",
+}
+
+
+FINANCIAL_STATEMENT_COLUMN_COMMENTS = {
+    "statement_uid": "财务记录唯一标识，由表类型、证券代码、报告期、公告日和版本字段生成",
+    "statement_type": "财务数据类型，例如 income、balancesheet、cashflow",
+    "ts_code": "Tushare 证券代码",
+    "ann_date": "公告日期，Tushare yyyyMMdd 格式",
+    "ann_date_dt": "公告日期，PostgreSQL DATE 类型，用于时间可得性判断",
+    "f_ann_date": "实际公告日期或首次公告日期，Tushare yyyyMMdd 格式",
+    "f_ann_date_dt": "实际公告日期或首次公告日期，PostgreSQL DATE 类型",
+    "end_date": "报告期截止日期，Tushare yyyyMMdd 格式",
+    "end_date_dt": "报告期截止日期，PostgreSQL DATE 类型",
+    "report_type": "报告类型，编码口径沿用 Tushare 返回值",
+    "comp_type": "公司类型，编码口径沿用 Tushare 返回值",
+    "payload": "Tushare 原始返回行 JSONB 兜底，用于追溯未展开字段",
+    "source": "数据源名称，例如 tushare",
+    "source_api": "数据源接口名称，例如 income_vip、balancesheet_vip、cashflow_vip",
+    "sync_batch_id": "同步批次 ID，关联 ingestion_runs.sync_batch_id",
+    "ingested_at": "首次入库时间",
+    "updated_at": "最近一次更新入库时间",
+}
+
+
 FINANCIAL_STATEMENT_COLUMNS = (
     "statement_uid",
     "statement_type",
@@ -100,6 +135,19 @@ def build_financial_statement_lookup_index_sql(statement_type: str) -> str:
     return f"""
 CREATE INDEX IF NOT EXISTS idx_{table_name}_lookup
 ON {table_name} (ts_code, end_date_dt);
+"""
+
+
+def build_financial_statement_comments_sql(statement_type: str) -> str:
+    table_name = table_name_for_statement_type(statement_type)
+    table_comment = FINANCIAL_STATEMENT_TABLE_COMMENTS[statement_type]
+    column_comments = "\n".join(
+        f"COMMENT ON COLUMN {table_name}.{column} IS '{comment}';"
+        for column, comment in FINANCIAL_STATEMENT_COLUMN_COMMENTS.items()
+    )
+    return f"""
+COMMENT ON TABLE {table_name} IS '{table_comment}';
+{column_comments}
 """
 
 

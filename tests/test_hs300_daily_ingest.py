@@ -2,6 +2,7 @@ import unittest
 from datetime import datetime, timezone
 
 from quant_research.index_weight import (
+    CREATE_DIM_INDEX_WEIGHT_COMMENTS_SQL,
     build_index_weight_upsert_sql,
     latest_index_constituents,
     normalize_index_weight_rows,
@@ -40,6 +41,11 @@ class Hs300DailyIngestTests(unittest.TestCase):
 
         self.assertIn("INSERT INTO dim_index_weight", sql)
         self.assertIn("ON CONFLICT (index_code, con_code, trade_date)", sql)
+
+    def test_index_weight_table_has_core_postgres_comments(self):
+        self.assertIn("COMMENT ON TABLE dim_index_weight", CREATE_DIM_INDEX_WEIGHT_COMMENTS_SQL)
+        self.assertIn("COMMENT ON COLUMN dim_index_weight.con_code", CREATE_DIM_INDEX_WEIGHT_COMMENTS_SQL)
+        self.assertIn("COMMENT ON COLUMN dim_index_weight.trade_date_dt", CREATE_DIM_INDEX_WEIGHT_COMMENTS_SQL)
 
     def test_ingest_constituent_daily_rows_continues_after_single_stock_failure(self):
         calls = []

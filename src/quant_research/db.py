@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 from quant_research.financial_statement import (
     SUPPORTED_STATEMENT_TYPES,
     build_add_financial_statement_column_sql,
+    build_financial_statement_comments_sql,
     build_create_financial_statement_table_sql,
     build_financial_statement_lookup_index_sql,
     build_financial_statement_upsert_sql,
@@ -16,13 +17,16 @@ from quant_research.financial_statement import (
     infer_payload_column_type,
 )
 from quant_research.index_weight import (
+    CREATE_DIM_INDEX_WEIGHT_COMMENTS_SQL,
     CREATE_DIM_INDEX_WEIGHT_DATE_INDEX_SQL,
     CREATE_DIM_INDEX_WEIGHT_SQL,
     build_index_weight_upsert_sql,
 )
 from quant_research.stock_daily import (
     CREATE_FACT_STOCK_DAILY_DATE_INDEX_SQL,
+    CREATE_FACT_STOCK_DAILY_COMMENTS_SQL,
     CREATE_FACT_STOCK_DAILY_SQL,
+    CREATE_INGESTION_RUNS_COMMENTS_SQL,
     CREATE_INGESTION_RUNS_SQL,
     build_daily_upsert_sql,
 )
@@ -35,12 +39,16 @@ def connect(database_url: str) -> psycopg.Connection:
 def ensure_schema(connection: psycopg.Connection) -> None:
     with connection.cursor() as cursor:
         cursor.execute(CREATE_INGESTION_RUNS_SQL)
+        cursor.execute(CREATE_INGESTION_RUNS_COMMENTS_SQL)
         cursor.execute(CREATE_FACT_STOCK_DAILY_SQL)
+        cursor.execute(CREATE_FACT_STOCK_DAILY_COMMENTS_SQL)
         cursor.execute(CREATE_FACT_STOCK_DAILY_DATE_INDEX_SQL)
         cursor.execute(CREATE_DIM_INDEX_WEIGHT_SQL)
+        cursor.execute(CREATE_DIM_INDEX_WEIGHT_COMMENTS_SQL)
         cursor.execute(CREATE_DIM_INDEX_WEIGHT_DATE_INDEX_SQL)
         for statement_type in SUPPORTED_STATEMENT_TYPES:
             cursor.execute(build_create_financial_statement_table_sql(statement_type))
+            cursor.execute(build_financial_statement_comments_sql(statement_type))
             cursor.execute(build_financial_statement_lookup_index_sql(statement_type))
     connection.commit()
 

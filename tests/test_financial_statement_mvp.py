@@ -2,6 +2,7 @@ import unittest
 from datetime import date, datetime, timezone
 
 from quant_research.financial_statement import (
+    build_financial_statement_comments_sql,
     build_financial_statement_upsert_sql,
     expanded_payload_columns,
     table_name_for_statement_type,
@@ -183,6 +184,14 @@ class FinancialStatementMvpTests(unittest.TestCase):
             tushare_params_for_statement_type("income", "002594.SZ", "20110101", "20260625"),
             {"ts_code": "002594.SZ", "start_date": "20110101", "end_date": "20260625"},
         )
+
+    def test_financial_statement_tables_have_core_postgres_comments(self):
+        sql = build_financial_statement_comments_sql("income")
+
+        self.assertIn("COMMENT ON TABLE fact_income_statement", sql)
+        self.assertIn("COMMENT ON COLUMN fact_income_statement.statement_uid", sql)
+        self.assertIn("COMMENT ON COLUMN fact_income_statement.ann_date_dt", sql)
+        self.assertIn("COMMENT ON COLUMN fact_income_statement.payload", sql)
 
 
 if __name__ == "__main__":

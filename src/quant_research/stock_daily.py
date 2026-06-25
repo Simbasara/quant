@@ -57,6 +57,22 @@ CREATE TABLE IF NOT EXISTS ingestion_runs (
 """
 
 
+CREATE_INGESTION_RUNS_COMMENTS_SQL = """
+COMMENT ON TABLE ingestion_runs IS '数据同步批次表，记录每次 Tushare 入库任务的范围、状态和异常信息';
+COMMENT ON COLUMN ingestion_runs.sync_batch_id IS '同步批次唯一标识，用于关联本批次写入的事实表记录';
+COMMENT ON COLUMN ingestion_runs.source IS '数据源名称，例如 tushare';
+COMMENT ON COLUMN ingestion_runs.source_api IS '本批次调用的数据源接口名称';
+COMMENT ON COLUMN ingestion_runs.ts_code IS '本批次同步的证券代码或批量任务标识';
+COMMENT ON COLUMN ingestion_runs.start_date IS '本批次请求的开始日期，Tushare yyyyMMdd 格式';
+COMMENT ON COLUMN ingestion_runs.end_date IS '本批次请求的结束日期，Tushare yyyyMMdd 格式';
+COMMENT ON COLUMN ingestion_runs.row_count IS '本批次成功写入或更新的记录数';
+COMMENT ON COLUMN ingestion_runs.status IS '本批次状态，例如 running、completed、failed、completed_with_errors';
+COMMENT ON COLUMN ingestion_runs.started_at IS '本批次开始执行时间';
+COMMENT ON COLUMN ingestion_runs.finished_at IS '本批次结束执行时间';
+COMMENT ON COLUMN ingestion_runs.error_message IS '本批次失败或部分失败时的错误摘要';
+"""
+
+
 CREATE_FACT_STOCK_DAILY_SQL = """
 CREATE TABLE IF NOT EXISTS fact_stock_daily (
     ts_code TEXT NOT NULL,
@@ -78,6 +94,28 @@ CREATE TABLE IF NOT EXISTS fact_stock_daily (
     updated_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (ts_code, trade_date)
 );
+"""
+
+
+CREATE_FACT_STOCK_DAILY_COMMENTS_SQL = """
+COMMENT ON TABLE fact_stock_daily IS 'A 股日频行情事实表，当前由 Tushare daily 接口入库';
+COMMENT ON COLUMN fact_stock_daily.ts_code IS 'Tushare 证券代码';
+COMMENT ON COLUMN fact_stock_daily.trade_date IS '交易日期，Tushare yyyyMMdd 格式';
+COMMENT ON COLUMN fact_stock_daily.trade_date_dt IS '交易日期，PostgreSQL DATE 类型，用于日期过滤和索引';
+COMMENT ON COLUMN fact_stock_daily.open IS '开盘价';
+COMMENT ON COLUMN fact_stock_daily.high IS '最高价';
+COMMENT ON COLUMN fact_stock_daily.low IS '最低价';
+COMMENT ON COLUMN fact_stock_daily.close IS '收盘价';
+COMMENT ON COLUMN fact_stock_daily.pre_close IS '前收盘价';
+COMMENT ON COLUMN fact_stock_daily.change IS '涨跌额';
+COMMENT ON COLUMN fact_stock_daily.pct_chg IS '涨跌幅，单位为百分比';
+COMMENT ON COLUMN fact_stock_daily.vol IS '成交量，单位沿用 Tushare daily 返回口径';
+COMMENT ON COLUMN fact_stock_daily.amount IS '成交额，单位沿用 Tushare daily 返回口径';
+COMMENT ON COLUMN fact_stock_daily.source IS '数据源名称，例如 tushare';
+COMMENT ON COLUMN fact_stock_daily.source_api IS '数据源接口名称，当前为 daily';
+COMMENT ON COLUMN fact_stock_daily.sync_batch_id IS '同步批次 ID，关联 ingestion_runs.sync_batch_id';
+COMMENT ON COLUMN fact_stock_daily.ingested_at IS '首次入库时间';
+COMMENT ON COLUMN fact_stock_daily.updated_at IS '最近一次更新入库时间';
 """
 
 

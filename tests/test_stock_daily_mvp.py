@@ -2,6 +2,8 @@ import unittest
 from datetime import date, datetime, timezone
 
 from quant_research.stock_daily import (
+    CREATE_FACT_STOCK_DAILY_COMMENTS_SQL,
+    CREATE_INGESTION_RUNS_COMMENTS_SQL,
     build_start_ingestion_run_sql,
     build_daily_upsert_sql,
     normalize_tushare_daily_rows,
@@ -59,6 +61,12 @@ class StockDailyMvpTests(unittest.TestCase):
 
         self.assertIn("%(source_api)s", sql)
         self.assertNotIn("'daily'", sql)
+
+    def test_core_daily_tables_have_postgres_comments(self):
+        self.assertIn("COMMENT ON TABLE ingestion_runs", CREATE_INGESTION_RUNS_COMMENTS_SQL)
+        self.assertIn("COMMENT ON COLUMN ingestion_runs.sync_batch_id", CREATE_INGESTION_RUNS_COMMENTS_SQL)
+        self.assertIn("COMMENT ON TABLE fact_stock_daily", CREATE_FACT_STOCK_DAILY_COMMENTS_SQL)
+        self.assertIn("COMMENT ON COLUMN fact_stock_daily.trade_date_dt", CREATE_FACT_STOCK_DAILY_COMMENTS_SQL)
 
 
 if __name__ == "__main__":
