@@ -1,6 +1,6 @@
 # Quant Research MVP
 
-当前 MVP 已支持从 Tushare 拉取比亚迪 A 股 `002594.SZ` 日线数据和财务三大表，并写入本地 PostgreSQL。
+当前 MVP 已支持从 Tushare 拉取比亚迪 A 股 `002594.SZ`、当前沪深 300 成分股的日线数据和财务数据，并写入本地 PostgreSQL。
 
 ## 本地环境
 
@@ -12,6 +12,13 @@
 - 利润表: `fact_income_statement`
 - 资产负债表: `fact_balance_sheet`
 - 现金流量表: `fact_cash_flow`
+- 业绩预告: `fact_forecast`
+- 业绩快报: `fact_express`
+- 分红送股数据: `fact_dividend`
+- 财务指标数据: `fact_fina_indicator`
+- 财务审计意见: `fact_fina_audit`
+- 主营业务构成: `fact_fina_mainbz`
+- 财报披露日期表: `fact_disclosure_date`
 - 同步批次表: `ingestion_runs`
 
 ## 安装依赖
@@ -29,6 +36,8 @@ python3 -m venv .venv
 export TUSHARE_TOKEN="your-token"
 export QUANT_DATABASE_URL="postgresql://simba@localhost:5432/quant_research"
 ```
+
+定时任务会优先读取环境变量，其次读取项目 `.env`，最后读取 macOS Keychain 中的 `quant_research_tushare_token`。
 
 ## 入库比亚迪日线
 
@@ -75,9 +84,9 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_financials \
   --end-date 20260625
 ```
 
-## 入库当前沪深 300 成分股财务三大表
+## 入库当前沪深 300 成分股财务数据
 
-该任务先获取最近一期沪深 300 成分股，然后逐只股票循环拉取 `income_vip`、`balancesheet_vip`、`cashflow_vip`，分别写入三张财务表。单只股票或单个接口失败时不会中断全部任务，会在批次记录中标记 `completed_with_errors` 并写入失败详情。
+该任务先获取最近一期沪深 300 成分股，然后逐只股票循环拉取财务数据并分表写入。当前覆盖 `income_vip`、`balancesheet_vip`、`cashflow_vip`、`forecast_vip`、`express_vip`、`dividend`、`fina_indicator_vip`、`fina_audit`、`fina_mainbz`、`disclosure_date`。单只股票或单个接口失败时不会中断全部任务，会在批次记录中标记 `completed_with_errors` 并写入失败详情。
 
 ```bash
 PYTHONPATH=src .venv/bin/python -m quant_research.ingest_hs300_financials \
@@ -87,6 +96,29 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_hs300_financials \
 ```
 
 可用 `--max-constituents 3` 做小规模试跑。
+
+## 沪深 300 每日增量同步
+
+统一增量入口会先同步日线，再同步财务数据：
+
+- 日线：读取 `fact_stock_daily` 最大 `trade_date`，从下一天拉到当天。
+- 财务：默认重拉最近 730 天报告期数据并 upsert，用于覆盖后续披露、修正和补充数据。
+
+手动执行：
+
+```bash
+scripts/run_hs300_incremental_sync.sh
+```
+
+或直接执行 Python 模块：
+
+```bash
+PYTHONPATH=src .venv/bin/python -m quant_research.ingest_hs300_incremental \
+  --financial-lookback-days 730 \
+  --sleep-seconds 0.2
+```
+
+已创建 Codex 自动化任务 `HS300 daily and financial incremental sync`，状态为 `ACTIVE`，运行时间为每天中午 12:00，工作目录为 `/Users/simba/quant`。任务日志写入 `logs/hs300_incremental_sync.log`。
 
 ## 验证入库结果
 
