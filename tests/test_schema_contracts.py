@@ -692,6 +692,152 @@ class SchemaContractTests(unittest.TestCase):
 
         self.assertIn("rows[0].metadata", {issue.field for issue in schema.validate().issues})
 
+    def test_report_manifest_links_research_artifacts(self):
+        from quant_research.schemas import ReportManifestSchema
+
+        schema = ReportManifestSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "markdown_path": "artifacts/research-001/research_report.md",
+                "config_path": "artifacts/research-001/research_config.yaml",
+                "artifact_paths": {
+                    "data_quality": "artifacts/research-001/data_quality.json",
+                    "factor_values": "artifacts/research-001/factor_values.parquet",
+                    "lookahead_report": "artifacts/research-001/lookahead_report.json",
+                },
+                "summary": {"recommendation": "candidate"},
+            }
+        )
+
+        self.assertTrue(schema.validate().passed)
+        self.assertEqual(
+            schema.to_dict()["artifact_paths"]["lookahead_report"],
+            "artifacts/research-001/lookahead_report.json",
+        )
+
+    def test_report_manifest_blocks_missing_required_paths(self):
+        from quant_research.schemas import ReportManifestSchema
+
+        schema = ReportManifestSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "markdown_path": "",
+                "config_path": "",
+                "artifact_paths": {},
+                "summary": {},
+            }
+        )
+
+        fields = {issue.field for issue in schema.validate().issues}
+        self.assertIn("markdown_path", fields)
+        self.assertIn("config_path", fields)
+        self.assertIn("artifact_paths.data_quality", fields)
+        self.assertIn("artifact_paths.factor_values", fields)
+        self.assertIn("artifact_paths.lookahead_report", fields)
+
+    def test_report_manifest_from_dict_accepts_non_dict_roots_without_raising(self):
+        from quant_research.schemas import ReportManifestSchema
+
+        for payload in (None, "bad"):
+            with self.subTest(payload=payload):
+                schema = ReportManifestSchema.from_dict(payload)
+                result = schema.validate()
+
+                self.assertTrue(result.has_blockers)
+
+    def test_report_manifest_validates_required_string_fields(self):
+        from quant_research.schemas import ReportManifestSchema
+
+        schema = ReportManifestSchema.from_dict(
+            {
+                "schema_version": "",
+                "research_id": None,
+                "markdown_path": 1,
+                "config_path": [],
+                "artifact_paths": {
+                    "data_quality": "artifacts/research-001/data_quality.json",
+                    "factor_values": "artifacts/research-001/factor_values.parquet",
+                    "lookahead_report": "artifacts/research-001/lookahead_report.json",
+                },
+                "summary": {},
+            }
+        )
+
+        fields = {issue.field for issue in schema.validate().issues}
+        self.assertIn("schema_version", fields)
+        self.assertIn("research_id", fields)
+        self.assertIn("markdown_path", fields)
+        self.assertIn("config_path", fields)
+
+    def test_report_manifest_validates_artifact_paths_shape(self):
+        from quant_research.schemas import ReportManifestSchema
+
+        malformed_root = ReportManifestSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "markdown_path": "artifacts/research-001/research_report.md",
+                "config_path": "artifacts/research-001/research_config.yaml",
+                "artifact_paths": "bad",
+                "summary": {},
+            }
+        )
+        missing_values = ReportManifestSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "markdown_path": "artifacts/research-001/research_report.md",
+                "config_path": "artifacts/research-001/research_config.yaml",
+                "artifact_paths": {
+                    "data_quality": "",
+                    "factor_values": None,
+                    "lookahead_report": [],
+                },
+                "summary": {},
+            }
+        )
+
+        self.assertIn("artifact_paths", {issue.field for issue in malformed_root.validate().issues})
+        fields = {issue.field for issue in missing_values.validate().issues}
+        self.assertIn("artifact_paths.data_quality", fields)
+        self.assertIn("artifact_paths.factor_values", fields)
+        self.assertIn("artifact_paths.lookahead_report", fields)
+
+    def test_report_manifest_malformed_summary_validate_and_serialize_without_raising(self):
+        from quant_research.schemas import ReportManifestSchema
+
+        from_dict_schema = ReportManifestSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "markdown_path": "artifacts/research-001/research_report.md",
+                "config_path": "artifacts/research-001/research_config.yaml",
+                "artifact_paths": {
+                    "data_quality": "artifacts/research-001/data_quality.json",
+                    "factor_values": "artifacts/research-001/factor_values.parquet",
+                    "lookahead_report": "artifacts/research-001/lookahead_report.json",
+                },
+                "summary": "bad",
+            }
+        )
+        direct_schema = ReportManifestSchema(
+            schema_version="1.0",
+            research_id="research-001",
+            markdown_path="artifacts/research-001/research_report.md",
+            config_path="artifacts/research-001/research_config.yaml",
+            artifact_paths="bad",
+            summary="bad",
+        )
+
+        self.assertIn("summary", {issue.field for issue in from_dict_schema.validate().issues})
+        fields = {issue.field for issue in direct_schema.validate().issues}
+        self.assertIn("artifact_paths", fields)
+        self.assertIn("summary", fields)
+        self.assertEqual(direct_schema.to_dict()["artifact_paths"], "bad")
+        self.assertEqual(direct_schema.to_dict()["summary"], "bad")
+
 
 if __name__ == "__main__":
     unittest.main()
