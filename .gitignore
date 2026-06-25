@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Research data and generated artifacts
+data/
+artifacts/
+reports/
+*.parquet
+*.feather
+*.duckdb
+*.sqlite
+*.db
+
+# Logs
+*.log
+logs/
+
+# macOS
+.DS_Store
