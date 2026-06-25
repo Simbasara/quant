@@ -346,6 +346,7 @@ run_log.txt
 - `fact_income_statement`
 - `fact_balance_sheet`
 - `fact_cash_flow`
+- HS300 财务循环任务：`ingest_hs300_financials` 使用当前沪深 300 成分股循环拉取三大表 VIP 接口。
 - `lookahead_checks`
 - `backtest_results`
 - `stat_test_results`

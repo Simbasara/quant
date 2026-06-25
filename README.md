@@ -75,6 +75,19 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_financials \
   --end-date 20260625
 ```
 
+## 入库当前沪深 300 成分股财务三大表
+
+该任务先获取最近一期沪深 300 成分股，然后逐只股票循环拉取 `income_vip`、`balancesheet_vip`、`cashflow_vip`，分别写入三张财务表。单只股票或单个接口失败时不会中断全部任务，会在批次记录中标记 `completed_with_errors` 并写入失败详情。
+
+```bash
+PYTHONPATH=src .venv/bin/python -m quant_research.ingest_hs300_financials \
+  --start-date 20110101 \
+  --end-date 20260625 \
+  --sleep-seconds 0.05
+```
+
+可用 `--max-constituents 3` 做小规模试跑。
+
 ## 验证入库结果
 
 ```bash
@@ -93,6 +106,12 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_financials \
 /opt/homebrew/opt/postgresql@17/bin/psql \
   'postgresql://simba@localhost:5432/quant_research' \
   -c "select 'fact_income_statement' as table_name, source_api, count(*), min(end_date), max(end_date) from fact_income_statement where ts_code='002594.SZ' group by source_api union all select 'fact_balance_sheet', source_api, count(*), min(end_date), max(end_date) from fact_balance_sheet where ts_code='002594.SZ' group by source_api union all select 'fact_cash_flow', source_api, count(*), min(end_date), max(end_date) from fact_cash_flow where ts_code='002594.SZ' group by source_api order by table_name;"
+```
+
+```bash
+/opt/homebrew/opt/postgresql@17/bin/psql \
+  'postgresql://simba@localhost:5432/quant_research' \
+  -c "with latest as (select max(trade_date) as trade_date from dim_index_weight where index_code='000300.SH'), cons as (select con_code from dim_index_weight, latest where index_code='000300.SH' and dim_index_weight.trade_date=latest.trade_date) select 'income' as table_name, count(distinct ts_code) as stocks, count(*) as rows, min(end_date), max(end_date) from fact_income_statement join cons on con_code=ts_code union all select 'balancesheet', count(distinct ts_code), count(*), min(end_date), max(end_date) from fact_balance_sheet join cons on con_code=ts_code union all select 'cashflow', count(distinct ts_code), count(*), min(end_date), max(end_date) from fact_cash_flow join cons on con_code=ts_code order by table_name;"
 ```
 
 示例：直接查询利润表展开字段：
