@@ -116,6 +116,33 @@ class SchemaContractTests(unittest.TestCase):
         self.assertIn("forward_returns", fields)
         self.assertIn("date_range", fields)
 
+    def test_research_config_blocks_missing_rebalance_groups(self):
+        from quant_research.schemas import ResearchConfigSchema
+
+        schema = ResearchConfigSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "research_name": "Five day reversal",
+                "hypothesis": "Recent losers mean revert over one week",
+                "market": "cn_a",
+                "universe": {"type": "index", "value": "000300.SH"},
+                "start_date": "2024-01-01",
+                "end_date": "2024-12-31",
+                "frequency": "1d",
+                "factor": {"module": "factors.reversal", "function": "build_factor", "parameters": {"window": 5}},
+                "forward_returns": [1, 5, 20],
+                "costs": {"commission_bps": 3.0, "slippage_bps": 5.0},
+                "rebalance": {"frequency": "5d"},
+                "neutralization": {"industry": True, "market_cap": False},
+            }
+        )
+
+        result = schema.validate()
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("rebalance.groups", {issue.field for issue in result.issues})
+
 
 if __name__ == "__main__":
     unittest.main()

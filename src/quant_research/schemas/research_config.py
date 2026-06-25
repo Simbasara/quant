@@ -86,7 +86,8 @@ class ResearchConfigSchema:
         if start and end and start > end:
             issues.append(blocker("date_range", "start_date must be less than or equal to end_date"))
 
-        if self.rebalance.get("groups", 1) < 1:
+        rebalance_groups = self.rebalance.get("groups")
+        if rebalance_groups is None or rebalance_groups < 1:
             issues.append(blocker("rebalance.groups", "rebalance.groups must be greater than zero"))
 
         return ValidationResult(issues)
