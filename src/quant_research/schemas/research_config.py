@@ -80,6 +80,11 @@ class ResearchConfigSchema:
         require_non_empty("factor.module", self.factor.get("module"), issues)
         require_non_empty("factor.function", self.factor.get("function"), issues)
         require_list("forward_returns", self.forward_returns, issues)
+        require_non_empty("costs.commission_bps", self.costs.get("commission_bps"), issues)
+        require_non_empty("costs.slippage_bps", self.costs.get("slippage_bps"), issues)
+        require_non_empty("rebalance.frequency", self.rebalance.get("frequency"), issues)
+        require_non_empty("neutralization.industry", self.neutralization.get("industry"), issues)
+        require_non_empty("neutralization.market_cap", self.neutralization.get("market_cap"), issues)
 
         start = parse_iso_date("start_date", self.start_date, issues)
         end = parse_iso_date("end_date", self.end_date, issues)
@@ -87,7 +92,12 @@ class ResearchConfigSchema:
             issues.append(blocker("date_range", "start_date must be less than or equal to end_date"))
 
         rebalance_groups = self.rebalance.get("groups")
-        if rebalance_groups is None or rebalance_groups < 1:
+        if (
+            rebalance_groups is None
+            or isinstance(rebalance_groups, bool)
+            or not isinstance(rebalance_groups, int | float)
+            or rebalance_groups < 1
+        ):
             issues.append(blocker("rebalance.groups", "rebalance.groups must be greater than zero"))
 
         return ValidationResult(issues)

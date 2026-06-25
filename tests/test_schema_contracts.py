@@ -143,6 +143,65 @@ class SchemaContractTests(unittest.TestCase):
         self.assertTrue(result.has_blockers)
         self.assertIn("rebalance.groups", {issue.field for issue in result.issues})
 
+    def test_research_config_blocks_invalid_rebalance_groups_type_without_raising(self):
+        from quant_research.schemas import ResearchConfigSchema
+
+        schema = ResearchConfigSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "research_name": "Five day reversal",
+                "hypothesis": "Recent losers mean revert over one week",
+                "market": "cn_a",
+                "universe": {"type": "index", "value": "000300.SH"},
+                "start_date": "2024-01-01",
+                "end_date": "2024-12-31",
+                "frequency": "1d",
+                "factor": {"module": "factors.reversal", "function": "build_factor", "parameters": {"window": 5}},
+                "forward_returns": [1, 5, 20],
+                "costs": {"commission_bps": 3.0, "slippage_bps": 5.0},
+                "rebalance": {"frequency": "5d", "groups": "5"},
+                "neutralization": {"industry": True, "market_cap": False},
+            }
+        )
+
+        result = schema.validate()
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("rebalance.groups", {issue.field for issue in result.issues})
+
+    def test_research_config_blocks_incomplete_required_sections(self):
+        from quant_research.schemas import ResearchConfigSchema
+
+        schema = ResearchConfigSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "research_name": "Five day reversal",
+                "hypothesis": "Recent losers mean revert over one week",
+                "market": "cn_a",
+                "universe": {"type": "index", "value": "000300.SH"},
+                "start_date": "2024-01-01",
+                "end_date": "2024-12-31",
+                "frequency": "1d",
+                "factor": {"module": "factors.reversal", "function": "build_factor", "parameters": {"window": 5}},
+                "forward_returns": [1, 5, 20],
+                "costs": {},
+                "rebalance": {"groups": 5},
+                "neutralization": {},
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("costs.commission_bps", fields)
+        self.assertIn("costs.slippage_bps", fields)
+        self.assertIn("rebalance.frequency", fields)
+        self.assertIn("neutralization.industry", fields)
+        self.assertIn("neutralization.market_cap", fields)
+
 
 if __name__ == "__main__":
     unittest.main()
