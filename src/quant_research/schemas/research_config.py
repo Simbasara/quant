@@ -32,21 +32,28 @@ class ResearchConfigSchema:
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "ResearchConfigSchema":
+        universe = payload.get("universe")
+        factor = payload.get("factor")
+        forward_returns = payload.get("forward_returns")
+        costs = payload.get("costs")
+        rebalance = payload.get("rebalance")
+        neutralization = payload.get("neutralization")
+
         return cls(
             schema_version=payload.get("schema_version", "1.0"),
             research_id=payload.get("research_id", ""),
             research_name=payload.get("research_name", ""),
             hypothesis=payload.get("hypothesis", ""),
             market=payload.get("market", ""),
-            universe=dict(payload.get("universe") or {}),
+            universe=dict(universe) if isinstance(universe, dict) else {},
             start_date=payload.get("start_date", ""),
             end_date=payload.get("end_date", ""),
             frequency=payload.get("frequency", ""),
-            factor=dict(payload.get("factor") or {}),
-            forward_returns=list(payload.get("forward_returns") or []),
-            costs=dict(payload.get("costs") or {}),
-            rebalance=dict(payload.get("rebalance") or {}),
-            neutralization=dict(payload.get("neutralization") or {}),
+            factor=dict(factor) if isinstance(factor, dict) else {},
+            forward_returns=list(forward_returns) if isinstance(forward_returns, list) else [],
+            costs=dict(costs) if isinstance(costs, dict) else {},
+            rebalance=dict(rebalance) if isinstance(rebalance, dict) else {},
+            neutralization=dict(neutralization) if isinstance(neutralization, dict) else {},
         )
 
     def to_dict(self) -> dict[str, Any]:
