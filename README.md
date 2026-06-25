@@ -8,6 +8,7 @@
 - PostgreSQL: Homebrew `postgresql@17`
 - 数据库: `quant_research`
 - 日线表: `fact_stock_daily`
+- 指数成分权重表: `dim_index_weight`
 - 利润表: `fact_income_statement`
 - 资产负债表: `fact_balance_sheet`
 - 现金流量表: `fact_cash_flow`
@@ -39,6 +40,19 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_daily \
 
 默认股票代码是 `002594.SZ`。
 
+## 入库当前沪深 300 成分股日线
+
+该任务先通过 Tushare `index_weight` 获取最近一期沪深 300 成分股和权重，写入 `dim_index_weight`，然后逐只循环拉取 `daily` 并写入 `fact_stock_daily`。
+
+```bash
+PYTHONPATH=src .venv/bin/python -m quant_research.ingest_hs300_daily \
+  --start-date 20110101 \
+  --end-date 20260625 \
+  --sleep-seconds 0.05
+```
+
+可用 `--max-constituents 5` 做小规模试跑。
+
 ## 入库比亚迪财务三大表
 
 三大表分别存储：
@@ -67,6 +81,12 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_financials \
 /opt/homebrew/opt/postgresql@17/bin/psql \
   'postgresql://simba@localhost:5432/quant_research' \
   -c "select count(*), min(trade_date), max(trade_date) from fact_stock_daily where ts_code='002594.SZ';"
+```
+
+```bash
+/opt/homebrew/opt/postgresql@17/bin/psql \
+  'postgresql://simba@localhost:5432/quant_research' \
+  -c "with latest as (select max(trade_date) as trade_date from dim_index_weight where index_code='000300.SH'), cons as (select con_code from dim_index_weight, latest where index_code='000300.SH' and dim_index_weight.trade_date=latest.trade_date) select count(distinct d.ts_code) as stocks_with_daily, count(*) as daily_rows, min(d.trade_date), max(d.trade_date) from fact_stock_daily d join cons on cons.con_code=d.ts_code;"
 ```
 
 ```bash

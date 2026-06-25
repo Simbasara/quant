@@ -15,6 +15,11 @@ from quant_research.financial_statement import (
     expanded_payload_columns,
     infer_payload_column_type,
 )
+from quant_research.index_weight import (
+    CREATE_DIM_INDEX_WEIGHT_DATE_INDEX_SQL,
+    CREATE_DIM_INDEX_WEIGHT_SQL,
+    build_index_weight_upsert_sql,
+)
 from quant_research.stock_daily import (
     CREATE_FACT_STOCK_DAILY_DATE_INDEX_SQL,
     CREATE_FACT_STOCK_DAILY_SQL,
@@ -32,6 +37,8 @@ def ensure_schema(connection: psycopg.Connection) -> None:
         cursor.execute(CREATE_INGESTION_RUNS_SQL)
         cursor.execute(CREATE_FACT_STOCK_DAILY_SQL)
         cursor.execute(CREATE_FACT_STOCK_DAILY_DATE_INDEX_SQL)
+        cursor.execute(CREATE_DIM_INDEX_WEIGHT_SQL)
+        cursor.execute(CREATE_DIM_INDEX_WEIGHT_DATE_INDEX_SQL)
         for statement_type in SUPPORTED_STATEMENT_TYPES:
             cursor.execute(build_create_financial_statement_table_sql(statement_type))
             cursor.execute(build_financial_statement_lookup_index_sql(statement_type))
@@ -43,6 +50,15 @@ def upsert_daily_rows(connection: psycopg.Connection, rows: Sequence[dict[str, A
         return 0
     with connection.cursor() as cursor:
         cursor.executemany(build_daily_upsert_sql(), rows)
+    connection.commit()
+    return len(rows)
+
+
+def upsert_index_weight_rows(connection: psycopg.Connection, rows: Sequence[dict[str, Any]]) -> int:
+    if not rows:
+        return 0
+    with connection.cursor() as cursor:
+        cursor.executemany(build_index_weight_upsert_sql(), rows)
     connection.commit()
     return len(rows)
 

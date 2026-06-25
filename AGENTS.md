@@ -342,6 +342,7 @@ run_log.txt
 - `factor_definitions`
 - `factor_values`
 - `fact_stock_daily`
+- `dim_index_weight`
 - `fact_income_statement`
 - `fact_balance_sheet`
 - `fact_cash_flow`

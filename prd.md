@@ -117,6 +117,7 @@ MVP 必须覆盖：
 - 全市场 A 股股票基础信息。
 - A 股交易日历。
 - A 股未复权日线行情。
+- 当前沪深 300 成分股和权重。
 - 同步任务、同步批次和数据质量报告。
 - 比亚迪 `002594.SZ` 财务三大表原始入库 MVP。
 
@@ -237,6 +238,25 @@ MVP 必须覆盖：
 - `updated_at`
 
 唯一键：`ts_code, trade_date`
+
+#### `dim_index_weight`
+
+保存指数成分股和权重。当前 MVP 用于保存最近一期沪深 300 成分股。
+
+关键字段：
+
+- `index_code`
+- `con_code`
+- `trade_date`
+- `trade_date_dt`
+- `weight`
+- `source`
+- `source_api`
+- `sync_batch_id`
+- `ingested_at`
+- `updated_at`
+
+唯一键：`index_code, con_code, trade_date`
 
 建议索引：
 
