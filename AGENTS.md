@@ -339,6 +339,8 @@ run_log.txt
 - `research_runs`
 - `factor_definitions`
 - `factor_values`
+- `fact_stock_daily`
+- `fact_financial_statement`
 - `lookahead_checks`
 - `backtest_results`
 - `stat_test_results`

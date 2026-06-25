@@ -157,7 +157,7 @@ INSERT INTO ingestion_runs (
 VALUES (
     %(sync_batch_id)s,
     'tushare',
-    'daily',
+    %(source_api)s,
     %(ts_code)s,
     %(start_date)s,
     %(end_date)s,
@@ -178,4 +178,3 @@ SET row_count = %(row_count)s,
     error_message = %(error_message)s
 WHERE sync_batch_id = %(sync_batch_id)s;
 """
-

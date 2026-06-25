@@ -2,6 +2,7 @@ import unittest
 from datetime import date, datetime, timezone
 
 from quant_research.stock_daily import (
+    build_start_ingestion_run_sql,
     build_daily_upsert_sql,
     normalize_tushare_daily_rows,
 )
@@ -52,6 +53,12 @@ class StockDailyMvpTests(unittest.TestCase):
         self.assertIn("INSERT INTO fact_stock_daily", sql)
         self.assertIn("ON CONFLICT (ts_code, trade_date)", sql)
         self.assertIn("DO UPDATE SET", sql)
+
+    def test_ingestion_run_start_sql_uses_caller_supplied_source_api(self):
+        sql = build_start_ingestion_run_sql()
+
+        self.assertIn("%(source_api)s", sql)
+        self.assertNotIn("'daily'", sql)
 
 
 if __name__ == "__main__":

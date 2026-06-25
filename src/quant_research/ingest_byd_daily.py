@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
                 build_start_ingestion_run_sql(),
                 {
                     "sync_batch_id": sync_batch_id,
+                    "source_api": "daily",
                     "ts_code": args.ts_code,
                     "start_date": args.start_date,
                     "end_date": args.end_date,

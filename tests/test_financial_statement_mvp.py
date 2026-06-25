@@ -1,0 +1,98 @@
+import unittest
+from datetime import date, datetime, timezone
+
+from quant_research.financial_statement import (
+    build_financial_statement_upsert_sql,
+    normalize_financial_statement_rows,
+)
+
+
+class FinancialStatementMvpTests(unittest.TestCase):
+    def test_normalizes_income_statement_row_into_single_financial_table_shape(self):
+        ingested_at = datetime(2026, 6, 25, 12, 0, tzinfo=timezone.utc)
+        rows = [
+            {
+                "ts_code": "002594.SZ",
+                "ann_date": "20260428",
+                "f_ann_date": "20260428",
+                "end_date": "20260331",
+                "report_type": "1",
+                "comp_type": "1",
+                "total_revenue": 170000000000.0,
+                "n_income": 10000000000.0,
+            }
+        ]
+
+        normalized = normalize_financial_statement_rows("income", rows, "batch-1", ingested_at)
+
+        self.assertEqual(len(normalized), 1)
+        record = normalized[0]
+        self.assertEqual(record["statement_type"], "income")
+        self.assertEqual(record["ts_code"], "002594.SZ")
+        self.assertEqual(record["ann_date"], "20260428")
+        self.assertEqual(record["ann_date_dt"], date(2026, 4, 28))
+        self.assertEqual(record["f_ann_date"], "20260428")
+        self.assertEqual(record["end_date"], "20260331")
+        self.assertEqual(record["end_date_dt"], date(2026, 3, 31))
+        self.assertEqual(record["report_type"], "1")
+        self.assertEqual(record["comp_type"], "1")
+        self.assertEqual(record["payload"]["total_revenue"], 170000000000.0)
+        self.assertEqual(record["source"], "tushare")
+        self.assertEqual(record["source_api"], "income")
+        self.assertEqual(record["sync_batch_id"], "batch-1")
+        self.assertEqual(record["ingested_at"], ingested_at)
+        self.assertTrue(record["statement_uid"].startswith("income:002594.SZ:20260331:"))
+
+    def test_rejects_unknown_statement_type(self):
+        with self.assertRaisesRegex(ValueError, "unsupported statement_type"):
+            normalize_financial_statement_rows(
+                "dividend",
+                [{"ts_code": "002594.SZ", "end_date": "20260331"}],
+                "batch-1",
+                datetime(2026, 6, 25, 12, 0, tzinfo=timezone.utc),
+            )
+
+    def test_rejects_rows_without_required_identity_fields(self):
+        with self.assertRaisesRegex(ValueError, "missing required fields"):
+            normalize_financial_statement_rows(
+                "cashflow",
+                [{"ts_code": "002594.SZ"}],
+                "batch-1",
+                datetime(2026, 6, 25, 12, 0, tzinfo=timezone.utc),
+            )
+
+    def test_financial_statement_upsert_sql_uses_statement_uid_conflict_key(self):
+        sql = build_financial_statement_upsert_sql()
+
+        self.assertIn("INSERT INTO fact_financial_statement", sql)
+        self.assertIn("ON CONFLICT (statement_uid)", sql)
+        self.assertIn("payload = EXCLUDED.payload", sql)
+
+    def test_statement_uid_keeps_tushare_update_versions_separate(self):
+        ingested_at = datetime(2026, 6, 25, 12, 0, tzinfo=timezone.utc)
+        base_row = {
+            "ts_code": "002594.SZ",
+            "ann_date": "20180830",
+            "f_ann_date": "20180830",
+            "end_date": "20180630",
+            "report_type": "1",
+            "comp_type": "1",
+            "end_type": "2",
+            "total_revenue": 100.0,
+        }
+
+        rows = normalize_financial_statement_rows(
+            "income",
+            [
+                {**base_row, "update_flag": "0"},
+                {**base_row, "update_flag": "1"},
+            ],
+            "batch-1",
+            ingested_at,
+        )
+
+        self.assertNotEqual(rows[0]["statement_uid"], rows[1]["statement_uid"])
+
+
+if __name__ == "__main__":
+    unittest.main()

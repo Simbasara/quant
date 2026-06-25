@@ -118,6 +118,7 @@ MVP 必须覆盖：
 - A 股交易日历。
 - A 股未复权日线行情。
 - 同步任务、同步批次和数据质量报告。
+- 比亚迪 `002594.SZ` 财务三大表原始入库 MVP。
 
 ### 7.2 第二阶段范围
 
@@ -132,11 +133,22 @@ MVP 必须覆盖：
 ### 7.3 明确排除
 
 - 分钟线、Tick、Level 2。
-- 财务报表和公告日对齐。
+- 复杂财务公告日对齐、字段宽表建模和财务因子衍生计算。
 - 行业分类和指数成分历史还原。
 - 多数据源融合。
 
 这些能力属于量化因子 Agent 后续阶段，不属于本 PRD 的 MVP 交付范围。
+
+### 7.4 财务三大表 MVP
+
+为支持后续基本面因子研究，当前 MVP 增加一张统一财务表 `fact_financial_statement`，用于保存 Tushare 的 `income`、`balancesheet`、`cashflow` 三类接口返回数据。
+
+设计要求：
+
+- 三大表共用一张表，通过 `statement_type` 区分。
+- `ts_code`、`ann_date`、`f_ann_date`、`end_date`、`report_type`、`comp_type`、`end_type`、`update_flag` 用于版本识别。
+- 完整原始字段保存到 `payload JSONB`。
+- MVP 只做原始入库，不做财务字段宽表展开、公告日可得性门禁或财务因子计算。
 
 ## 8. PostgreSQL 数据契约
 
