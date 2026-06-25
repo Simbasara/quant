@@ -18,6 +18,14 @@ def _row_value(value: object, key: str) -> object:
     return value.get(key) if isinstance(value, dict) else None
 
 
+def _row_to_dict(row: object) -> dict[str, object]:
+    if isinstance(row, FactorValueRow):
+        return row.to_dict()
+    if isinstance(row, dict):
+        return row
+    return FactorValueRow.from_dict(row).to_dict()
+
+
 def _require_numeric(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         issues.append(blocker(field_name, f"{field_name} must be a number"))
@@ -42,18 +50,20 @@ class FactorValueRow:
     factor_name: object = ""
     factor_value: object = None
     metadata: object = None
+    has_metadata: bool = True
 
     @classmethod
     def from_dict(cls, payload: object) -> "FactorValueRow":
         if not isinstance(payload, dict):
-            return cls()
+            return cls(has_metadata=False)
         payload = _payload_or_empty(payload)
         return cls(
             date=payload.get("date", ""),
             asset_id=payload.get("asset_id", ""),
             factor_name=payload.get("factor_name", ""),
             factor_value=payload.get("factor_value"),
-            metadata=payload.get("metadata", {}),
+            metadata=payload.get("metadata"),
+            has_metadata="metadata" in payload,
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -85,7 +95,7 @@ class FactorValueSchema:
         return {
             "schema_version": self.schema_version,
             "research_id": self.research_id,
-            "rows": [row.to_dict() for row in self.rows],
+            "rows": [_row_to_dict(row) for row in self.rows],
         }
 
     def validate(self) -> ValidationResult:
@@ -96,10 +106,14 @@ class FactorValueSchema:
             issues.append(blocker("rows", "rows must be a non-empty list"))
         for index, row in enumerate(self.rows):
             prefix = f"rows[{index}]"
-            row_dict = row.to_dict()
+            row_dict = _row_to_dict(row)
+            has_metadata = row.has_metadata if isinstance(row, FactorValueRow) else "metadata" in row_dict
             _require_iso_date(f"{prefix}.date", _row_value(row_dict, "date"), issues)
             _require_non_empty_string(f"{prefix}.asset_id", _row_value(row_dict, "asset_id"), issues)
             _require_non_empty_string(f"{prefix}.factor_name", _row_value(row_dict, "factor_name"), issues)
             _require_numeric(f"{prefix}.factor_value", _row_value(row_dict, "factor_value"), issues)
-            _require_dict(f"{prefix}.metadata", _row_value(row_dict, "metadata"), issues)
+            if not has_metadata:
+                issues.append(blocker(f"{prefix}.metadata", f"{prefix}.metadata is required"))
+            else:
+                _require_dict(f"{prefix}.metadata", _row_value(row_dict, "metadata"), issues)
         return ValidationResult(issues)

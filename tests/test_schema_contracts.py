@@ -587,6 +587,21 @@ class SchemaContractTests(unittest.TestCase):
         self.assertIn("rows[0].factor_value", fields)
         self.assertIn("rows[0].metadata", fields)
 
+    def test_factor_value_schema_direct_malformed_rows_validate_and_serialize_without_raising(self):
+        from quant_research.schemas import FactorValueSchema
+
+        schema = FactorValueSchema(schema_version="1.0", research_id="r1", rows=[{"date": "2024-01-02"}])
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("rows[0].asset_id", fields)
+        self.assertIn("rows[0].factor_name", fields)
+        self.assertIn("rows[0].factor_value", fields)
+        self.assertIn("rows[0].metadata", fields)
+        self.assertEqual(schema.to_dict()["rows"][0]["date"], "2024-01-02")
+
     def test_factor_value_schema_requires_non_empty_string_fields(self):
         from quant_research.schemas import FactorValueSchema
 
@@ -650,6 +665,26 @@ class SchemaContractTests(unittest.TestCase):
                         "factor_name": "reversal_5d",
                         "factor_value": 1.0,
                         "metadata": "bad",
+                    }
+                ],
+            }
+        )
+
+        self.assertIn("rows[0].metadata", {issue.field for issue in schema.validate().issues})
+
+    def test_factor_value_schema_requires_metadata_field(self):
+        from quant_research.schemas import FactorValueSchema
+
+        schema = FactorValueSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "rows": [
+                    {
+                        "date": "2024-01-02",
+                        "asset_id": "000001.SZ",
+                        "factor_name": "reversal_5d",
+                        "factor_value": 1.0,
                     }
                 ],
             }
