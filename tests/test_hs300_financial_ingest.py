@@ -42,8 +42,12 @@ class Hs300FinancialIngestTests(unittest.TestCase):
             upsert_financial_rows_func=upsert_financial_rows,
         )
 
-        self.assertEqual(result.row_count, 5)
-        self.assertEqual(result.statement_counts, {"income": 2, "balancesheet": 1, "cashflow": 2})
+        self.assertEqual(result.row_count, 19)
+        self.assertEqual(result.statement_counts["income"], 2)
+        self.assertEqual(result.statement_counts["balancesheet"], 1)
+        self.assertEqual(result.statement_counts["cashflow"], 2)
+        self.assertEqual(result.statement_counts["forecast"], 2)
+        self.assertEqual(result.statement_counts["disclosure_date"], 2)
         self.assertEqual(
             result.failures,
             {"000001.SZ:balancesheet": "RuntimeError: temporary Tushare failure"},

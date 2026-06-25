@@ -9,12 +9,30 @@ from typing import Any, Iterable
 from quant_research.stock_daily import parse_tushare_date
 
 
-SUPPORTED_STATEMENT_TYPES = ("income", "balancesheet", "cashflow")
+SUPPORTED_STATEMENT_TYPES = (
+    "income",
+    "balancesheet",
+    "cashflow",
+    "forecast",
+    "express",
+    "dividend",
+    "fina_indicator",
+    "fina_audit",
+    "fina_mainbz",
+    "disclosure_date",
+)
 REQUIRED_FINANCIAL_FIELDS = ("ts_code", "end_date")
 FINANCIAL_STATEMENT_TABLES = {
     "income": "fact_income_statement",
     "balancesheet": "fact_balance_sheet",
     "cashflow": "fact_cash_flow",
+    "forecast": "fact_forecast",
+    "express": "fact_express",
+    "dividend": "fact_dividend",
+    "fina_indicator": "fact_fina_indicator",
+    "fina_audit": "fact_fina_audit",
+    "fina_mainbz": "fact_fina_mainbz",
+    "disclosure_date": "fact_disclosure_date",
 }
 IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -156,6 +174,18 @@ def _build_statement_uid(row: dict[str, Any], statement_type: str) -> str:
             "comp_type",
             "end_type",
             "update_flag",
+            "type",
+            "bz_item",
+            "curr_type",
+            "div_proc",
+            "record_date",
+            "ex_date",
+            "pay_date",
+            "imp_ann_date",
+            "base_date",
+            "pre_date",
+            "actual_date",
+            "modify_date",
         )
     )
     digest = hashlib.sha256(f"{statement_type}|{identity}".encode("utf-8")).hexdigest()[:20]
