@@ -499,6 +499,164 @@ class SchemaContractTests(unittest.TestCase):
                 self.assertIn("checks[0].evidence", fields)
                 self.assertIn("checks[0].recommendation", fields)
 
+    def test_factor_value_schema_requires_standard_matrix_fields(self):
+        from quant_research.schemas import FactorValueSchema
+
+        schema = FactorValueSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "rows": [
+                    {
+                        "date": "2024-01-02",
+                        "asset_id": "000001.SZ",
+                        "factor_name": "reversal_5d",
+                        "factor_value": -0.0123,
+                        "metadata": {"window": 5},
+                    }
+                ],
+            }
+        )
+
+        self.assertTrue(schema.validate().passed)
+        self.assertEqual(schema.to_dict()["rows"][0]["asset_id"], "000001.SZ")
+
+    def test_factor_value_schema_blocks_bad_date_and_missing_asset(self):
+        from quant_research.schemas import FactorValueSchema
+
+        schema = FactorValueSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "rows": [
+                    {
+                        "date": "20240102",
+                        "asset_id": "",
+                        "factor_name": "reversal_5d",
+                        "factor_value": 1.0,
+                        "metadata": {},
+                    }
+                ],
+            }
+        )
+
+        fields = {issue.field for issue in schema.validate().issues}
+        self.assertIn("rows[0].date", fields)
+        self.assertIn("rows[0].asset_id", fields)
+
+    def test_factor_value_schema_from_dict_accepts_non_dict_roots_without_raising(self):
+        from quant_research.schemas import FactorValueSchema
+
+        for payload in (None, "bad"):
+            with self.subTest(payload=payload):
+                schema = FactorValueSchema.from_dict(payload)
+                result = schema.validate()
+
+                self.assertTrue(result.has_blockers)
+
+    def test_factor_value_schema_requires_non_empty_rows_list(self):
+        from quant_research.schemas import FactorValueSchema
+
+        for rows in ([], "bad"):
+            with self.subTest(rows=rows):
+                schema = FactorValueSchema.from_dict(
+                    {
+                        "schema_version": "1.0",
+                        "research_id": "research-001",
+                        "rows": rows,
+                    }
+                )
+
+                self.assertIn("rows", {issue.field for issue in schema.validate().issues})
+
+    def test_factor_value_schema_malformed_row_items_validate_without_raising(self):
+        from quant_research.schemas import FactorValueSchema
+
+        schema = FactorValueSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "rows": ["bad"],
+            }
+        )
+
+        fields = {issue.field for issue in schema.validate().issues}
+        self.assertIn("rows[0].date", fields)
+        self.assertIn("rows[0].asset_id", fields)
+        self.assertIn("rows[0].factor_name", fields)
+        self.assertIn("rows[0].factor_value", fields)
+        self.assertIn("rows[0].metadata", fields)
+
+    def test_factor_value_schema_requires_non_empty_string_fields(self):
+        from quant_research.schemas import FactorValueSchema
+
+        schema = FactorValueSchema.from_dict(
+            {
+                "schema_version": "",
+                "research_id": True,
+                "rows": [
+                    {
+                        "date": "",
+                        "asset_id": 123,
+                        "factor_name": "",
+                        "factor_value": 1.0,
+                        "metadata": {},
+                    }
+                ],
+            }
+        )
+
+        fields = {issue.field for issue in schema.validate().issues}
+        self.assertIn("schema_version", fields)
+        self.assertIn("research_id", fields)
+        self.assertIn("rows[0].date", fields)
+        self.assertIn("rows[0].asset_id", fields)
+        self.assertIn("rows[0].factor_name", fields)
+
+    def test_factor_value_schema_requires_numeric_factor_value(self):
+        from quant_research.schemas import FactorValueSchema
+
+        for factor_value in (None, True, "1.0"):
+            with self.subTest(factor_value=factor_value):
+                schema = FactorValueSchema.from_dict(
+                    {
+                        "schema_version": "1.0",
+                        "research_id": "research-001",
+                        "rows": [
+                            {
+                                "date": "2024-01-02",
+                                "asset_id": "000001.SZ",
+                                "factor_name": "reversal_5d",
+                                "factor_value": factor_value,
+                                "metadata": {},
+                            }
+                        ],
+                    }
+                )
+
+                self.assertIn("rows[0].factor_value", {issue.field for issue in schema.validate().issues})
+
+    def test_factor_value_schema_requires_metadata_dict(self):
+        from quant_research.schemas import FactorValueSchema
+
+        schema = FactorValueSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "rows": [
+                    {
+                        "date": "2024-01-02",
+                        "asset_id": "000001.SZ",
+                        "factor_name": "reversal_5d",
+                        "factor_value": 1.0,
+                        "metadata": "bad",
+                    }
+                ],
+            }
+        )
+
+        self.assertIn("rows[0].metadata", {issue.field for issue in schema.validate().issues})
+
 
 if __name__ == "__main__":
     unittest.main()
