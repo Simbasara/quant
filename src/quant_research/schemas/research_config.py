@@ -20,6 +20,11 @@ def _get_mapping_value(value: object, key: str) -> object:
     return value.get(key) if isinstance(value, dict) else None
 
 
+def _require_non_empty_string(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
+    if not isinstance(value, str) or value == "":
+        issues.append(blocker(field_name, f"{field_name} must be a non-empty string"))
+
+
 def _require_bool(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
     if not isinstance(value, bool):
         issues.append(blocker(field_name, f"{field_name} must be a boolean"))
@@ -99,23 +104,23 @@ class ResearchConfigSchema:
 
     def validate(self) -> ValidationResult:
         issues: list[ValidationIssue] = []
-        require_non_empty("schema_version", self.schema_version, issues)
-        require_non_empty("research_id", self.research_id, issues)
-        require_non_empty("research_name", self.research_name, issues)
-        require_non_empty("hypothesis", self.hypothesis, issues)
-        require_non_empty("market", self.market, issues)
-        require_non_empty("frequency", self.frequency, issues)
-        require_non_empty("universe.type", _get_mapping_value(self.universe, "type"), issues)
-        require_non_empty("universe.value", _get_mapping_value(self.universe, "value"), issues)
-        require_non_empty("factor.module", _get_mapping_value(self.factor, "module"), issues)
-        require_non_empty("factor.function", _get_mapping_value(self.factor, "function"), issues)
+        _require_non_empty_string("schema_version", self.schema_version, issues)
+        _require_non_empty_string("research_id", self.research_id, issues)
+        _require_non_empty_string("research_name", self.research_name, issues)
+        _require_non_empty_string("hypothesis", self.hypothesis, issues)
+        _require_non_empty_string("market", self.market, issues)
+        _require_non_empty_string("frequency", self.frequency, issues)
+        _require_non_empty_string("universe.type", _get_mapping_value(self.universe, "type"), issues)
+        _require_non_empty_string("universe.value", _get_mapping_value(self.universe, "value"), issues)
+        _require_non_empty_string("factor.module", _get_mapping_value(self.factor, "module"), issues)
+        _require_non_empty_string("factor.function", _get_mapping_value(self.factor, "function"), issues)
         if not isinstance(self.forward_returns, list) or not self.forward_returns or any(
             isinstance(value, bool) or not isinstance(value, int) or value < 1 for value in self.forward_returns
         ):
             issues.append(blocker("forward_returns", "forward_returns must be a non-empty list of positive integers"))
         _require_non_negative_number("costs.commission_bps", _get_mapping_value(self.costs, "commission_bps"), issues)
         _require_non_negative_number("costs.slippage_bps", _get_mapping_value(self.costs, "slippage_bps"), issues)
-        require_non_empty("rebalance.frequency", _get_mapping_value(self.rebalance, "frequency"), issues)
+        _require_non_empty_string("rebalance.frequency", _get_mapping_value(self.rebalance, "frequency"), issues)
         _require_bool("neutralization.industry", _get_mapping_value(self.neutralization, "industry"), issues)
         _require_bool("neutralization.market_cap", _get_mapping_value(self.neutralization, "market_cap"), issues)
 

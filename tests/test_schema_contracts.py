@@ -319,6 +319,44 @@ class SchemaContractTests(unittest.TestCase):
         self.assertIn("neutralization.industry", fields)
         self.assertIn("neutralization.market_cap", fields)
 
+    def test_research_config_requires_string_fields(self):
+        from quant_research.schemas import ResearchConfigSchema
+
+        schema = ResearchConfigSchema.from_dict(
+            {
+                "schema_version": 1,
+                "research_id": True,
+                "research_name": ["bad"],
+                "hypothesis": {"bad": "value"},
+                "market": 3,
+                "universe": {"type": False, "value": ["000300.SH"]},
+                "start_date": "2024-01-01",
+                "end_date": "2024-12-31",
+                "frequency": {"bad": "value"},
+                "factor": {"module": 5, "function": True, "parameters": {"window": 5}},
+                "forward_returns": [1, 5, 20],
+                "costs": {"commission_bps": 3.0, "slippage_bps": 5.0},
+                "rebalance": {"frequency": 5, "groups": 5},
+                "neutralization": {"industry": True, "market_cap": False},
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("schema_version", fields)
+        self.assertIn("research_id", fields)
+        self.assertIn("research_name", fields)
+        self.assertIn("hypothesis", fields)
+        self.assertIn("market", fields)
+        self.assertIn("universe.type", fields)
+        self.assertIn("universe.value", fields)
+        self.assertIn("frequency", fields)
+        self.assertIn("factor.module", fields)
+        self.assertIn("factor.function", fields)
+        self.assertIn("rebalance.frequency", fields)
+
 
 if __name__ == "__main__":
     unittest.main()
