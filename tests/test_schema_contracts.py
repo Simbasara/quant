@@ -57,6 +57,65 @@ class SchemaContractTests(unittest.TestCase):
             ],
         )
 
+    def test_research_config_round_trips_and_validates(self):
+        from quant_research.schemas import ResearchConfigSchema
+
+        payload = {
+            "schema_version": "1.0",
+            "research_id": "research-001",
+            "research_name": "Five day reversal",
+            "hypothesis": "Recent losers mean revert over one week",
+            "market": "cn_a",
+            "universe": {"type": "index", "value": "000300.SH"},
+            "start_date": "2024-01-01",
+            "end_date": "2024-12-31",
+            "frequency": "1d",
+            "factor": {"module": "factors.reversal", "function": "build_factor", "parameters": {"window": 5}},
+            "forward_returns": [1, 5, 20],
+            "costs": {"commission_bps": 3.0, "slippage_bps": 5.0},
+            "rebalance": {"frequency": "5d", "groups": 5},
+            "neutralization": {"industry": True, "market_cap": False},
+        }
+
+        schema = ResearchConfigSchema.from_dict(payload)
+        result = schema.validate()
+
+        self.assertTrue(result.passed)
+        self.assertEqual(schema.to_dict(), payload)
+
+    def test_research_config_blocks_missing_required_fields_and_bad_dates(self):
+        from quant_research.schemas import ResearchConfigSchema
+
+        schema = ResearchConfigSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "",
+                "research_name": "Broken",
+                "hypothesis": "",
+                "market": "cn_a",
+                "universe": {"type": "index", "value": ""},
+                "start_date": "2024-12-31",
+                "end_date": "2024-01-01",
+                "frequency": "1d",
+                "factor": {"module": "", "function": "build_factor", "parameters": {}},
+                "forward_returns": [],
+                "costs": {"commission_bps": 0.0, "slippage_bps": 0.0},
+                "rebalance": {"frequency": "5d", "groups": 5},
+                "neutralization": {"industry": False, "market_cap": False},
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("research_id", fields)
+        self.assertIn("hypothesis", fields)
+        self.assertIn("universe.value", fields)
+        self.assertIn("factor.module", fields)
+        self.assertIn("forward_returns", fields)
+        self.assertIn("date_range", fields)
+
 
 if __name__ == "__main__":
     unittest.main()
