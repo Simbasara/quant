@@ -341,7 +341,9 @@ run_log.txt
 - `factor_definitions`
 - `factor_values`
 - `fact_stock_daily`
-- `fact_financial_statement`
+- `fact_income_statement`
+- `fact_balance_sheet`
+- `fact_cash_flow`
 - `lookahead_checks`
 - `backtest_results`
 - `stat_test_results`

@@ -3,13 +3,14 @@ from datetime import date, datetime, timezone
 
 from quant_research.financial_statement import (
     build_financial_statement_upsert_sql,
+    table_name_for_statement_type,
     normalize_financial_statement_rows,
 )
 from quant_research.tushare_financials import tushare_api_name_for_statement_type
 
 
 class FinancialStatementMvpTests(unittest.TestCase):
-    def test_normalizes_income_statement_row_into_single_financial_table_shape(self):
+    def test_normalizes_income_statement_row_into_financial_shape(self):
         ingested_at = datetime(2026, 6, 25, 12, 0, tzinfo=timezone.utc)
         rows = [
             {
@@ -62,10 +63,10 @@ class FinancialStatementMvpTests(unittest.TestCase):
                 datetime(2026, 6, 25, 12, 0, tzinfo=timezone.utc),
             )
 
-    def test_financial_statement_upsert_sql_uses_statement_uid_conflict_key(self):
-        sql = build_financial_statement_upsert_sql()
+    def test_financial_statement_upsert_sql_targets_type_specific_table(self):
+        sql = build_financial_statement_upsert_sql("income")
 
-        self.assertIn("INSERT INTO fact_financial_statement", sql)
+        self.assertIn("INSERT INTO fact_income_statement", sql)
         self.assertIn("ON CONFLICT (statement_uid)", sql)
         self.assertIn("payload = EXCLUDED.payload", sql)
 
@@ -98,6 +99,11 @@ class FinancialStatementMvpTests(unittest.TestCase):
         self.assertEqual(tushare_api_name_for_statement_type("income"), "income_vip")
         self.assertEqual(tushare_api_name_for_statement_type("balancesheet"), "balancesheet_vip")
         self.assertEqual(tushare_api_name_for_statement_type("cashflow"), "cashflow_vip")
+
+    def test_financial_statements_have_separate_postgres_tables(self):
+        self.assertEqual(table_name_for_statement_type("income"), "fact_income_statement")
+        self.assertEqual(table_name_for_statement_type("balancesheet"), "fact_balance_sheet")
+        self.assertEqual(table_name_for_statement_type("cashflow"), "fact_cash_flow")
 
 
 if __name__ == "__main__":

@@ -10,6 +10,11 @@ from quant_research.stock_daily import parse_tushare_date
 
 SUPPORTED_STATEMENT_TYPES = ("income", "balancesheet", "cashflow")
 REQUIRED_FINANCIAL_FIELDS = ("ts_code", "end_date")
+FINANCIAL_STATEMENT_TABLES = {
+    "income": "fact_income_statement",
+    "balancesheet": "fact_balance_sheet",
+    "cashflow": "fact_cash_flow",
+}
 
 
 FINANCIAL_STATEMENT_COLUMNS = (
@@ -33,8 +38,16 @@ FINANCIAL_STATEMENT_COLUMNS = (
 )
 
 
-CREATE_FACT_FINANCIAL_STATEMENT_SQL = """
-CREATE TABLE IF NOT EXISTS fact_financial_statement (
+def table_name_for_statement_type(statement_type: str) -> str:
+    if statement_type not in FINANCIAL_STATEMENT_TABLES:
+        raise ValueError(f"unsupported statement_type: {statement_type}")
+    return FINANCIAL_STATEMENT_TABLES[statement_type]
+
+
+def build_create_financial_statement_table_sql(statement_type: str) -> str:
+    table_name = table_name_for_statement_type(statement_type)
+    return f"""
+CREATE TABLE IF NOT EXISTS {table_name} (
     statement_uid TEXT PRIMARY KEY,
     statement_type TEXT NOT NULL,
     ts_code TEXT NOT NULL,
@@ -56,9 +69,11 @@ CREATE TABLE IF NOT EXISTS fact_financial_statement (
 """
 
 
-CREATE_FINANCIAL_STATEMENT_LOOKUP_INDEX_SQL = """
-CREATE INDEX IF NOT EXISTS idx_fact_financial_statement_lookup
-ON fact_financial_statement (ts_code, statement_type, end_date_dt);
+def build_financial_statement_lookup_index_sql(statement_type: str) -> str:
+    table_name = table_name_for_statement_type(statement_type)
+    return f"""
+CREATE INDEX IF NOT EXISTS idx_{table_name}_lookup
+ON {table_name} (ts_code, end_date_dt);
 """
 
 
@@ -148,7 +163,8 @@ def normalize_financial_statement_rows(
     return normalized
 
 
-def build_financial_statement_upsert_sql() -> str:
+def build_financial_statement_upsert_sql(statement_type: str) -> str:
+    table_name = table_name_for_statement_type(statement_type)
     columns = ", ".join(FINANCIAL_STATEMENT_COLUMNS)
     placeholders = ", ".join(f"%({column})s" for column in FINANCIAL_STATEMENT_COLUMNS)
     update_columns = [
@@ -158,7 +174,7 @@ def build_financial_statement_upsert_sql() -> str:
     ]
     updates = ", ".join(f"{column} = EXCLUDED.{column}" for column in update_columns)
     return f"""
-INSERT INTO fact_financial_statement ({columns})
+INSERT INTO {table_name} ({columns})
 VALUES ({placeholders})
 ON CONFLICT (statement_uid)
 DO UPDATE SET {updates};

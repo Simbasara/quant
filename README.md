@@ -8,7 +8,9 @@
 - PostgreSQL: Homebrew `postgresql@17`
 - 数据库: `quant_research`
 - 日线表: `fact_stock_daily`
-- 财务三大表统一表: `fact_financial_statement`
+- 利润表: `fact_income_statement`
+- 资产负债表: `fact_balance_sheet`
+- 现金流量表: `fact_cash_flow`
 - 同步批次表: `ingestion_runs`
 
 ## 安装依赖
@@ -39,13 +41,13 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_daily \
 
 ## 入库比亚迪财务三大表
 
-三大表使用一张统一表 `fact_financial_statement` 存储：
+三大表分别存储：
 
-- `income`，数据源接口为 `income_vip`
-- `balancesheet`，数据源接口为 `balancesheet_vip`
-- `cashflow`，数据源接口为 `cashflow_vip`
+- 利润表：`fact_income_statement`，数据源接口为 `income_vip`
+- 资产负债表：`fact_balance_sheet`，数据源接口为 `balancesheet_vip`
+- 现金流量表：`fact_cash_flow`，数据源接口为 `cashflow_vip`
 
-结构化列用于查询和去重，完整 Tushare 原始字段保存在 `payload JSONB`。
+结构化列用于查询和去重，完整 Tushare 原始字段保存在各表的 `payload JSONB`。旧版统一表 `fact_financial_statement` 不再由当前入库流程写入。
 
 ```bash
 PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_financials \
@@ -64,5 +66,5 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_financials \
 ```bash
 /opt/homebrew/opt/postgresql@17/bin/psql \
   'postgresql://simba@localhost:5432/quant_research' \
-  -c "select statement_type, source_api, count(*), min(end_date), max(end_date) from fact_financial_statement where ts_code='002594.SZ' group by statement_type, source_api order by statement_type;"
+  -c "select 'fact_income_statement' as table_name, source_api, count(*), min(end_date), max(end_date) from fact_income_statement where ts_code='002594.SZ' group by source_api union all select 'fact_balance_sheet', source_api, count(*), min(end_date), max(end_date) from fact_balance_sheet where ts_code='002594.SZ' group by source_api union all select 'fact_cash_flow', source_api, count(*), min(end_date), max(end_date) from fact_cash_flow where ts_code='002594.SZ' group by source_api order by table_name;"
 ```
