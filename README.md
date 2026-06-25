@@ -47,7 +47,13 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_daily \
 - 资产负债表：`fact_balance_sheet`，数据源接口为 `balancesheet_vip`
 - 现金流量表：`fact_cash_flow`，数据源接口为 `cashflow_vip`
 
-结构化列用于查询和去重，完整 Tushare 原始字段保存在各表的 `payload JSONB`。旧版统一表 `fact_financial_statement` 不再由当前入库流程写入。
+Tushare 返回字段会展开为物理列，方便 Navicat 查看、SQL 查询和后续因子计算；完整原始字段也会保存在各表的 `payload JSONB` 里作为兜底。旧版统一表 `fact_financial_statement` 不再由当前入库流程写入。
+
+当前比亚迪样例入库后的列规模：
+
+- `fact_income_statement`: 95 列
+- `fact_balance_sheet`: 163 列
+- `fact_cash_flow`: 108 列
 
 ```bash
 PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_financials \
@@ -67,4 +73,12 @@ PYTHONPATH=src .venv/bin/python -m quant_research.ingest_byd_financials \
 /opt/homebrew/opt/postgresql@17/bin/psql \
   'postgresql://simba@localhost:5432/quant_research' \
   -c "select 'fact_income_statement' as table_name, source_api, count(*), min(end_date), max(end_date) from fact_income_statement where ts_code='002594.SZ' group by source_api union all select 'fact_balance_sheet', source_api, count(*), min(end_date), max(end_date) from fact_balance_sheet where ts_code='002594.SZ' group by source_api union all select 'fact_cash_flow', source_api, count(*), min(end_date), max(end_date) from fact_cash_flow where ts_code='002594.SZ' group by source_api order by table_name;"
+```
+
+示例：直接查询利润表展开字段：
+
+```bash
+/opt/homebrew/opt/postgresql@17/bin/psql \
+  'postgresql://simba@localhost:5432/quant_research' \
+  -c "select end_date, oth_compr_income, total_revenue, n_income from fact_income_statement where ts_code='002594.SZ' order by end_date desc limit 5;"
 ```

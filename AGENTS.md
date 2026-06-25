@@ -21,6 +21,7 @@
 - 资产市场：暂定 A 股。
 - 数据源：Tushare。
 - 财务数据源接口：三大表使用 Tushare VIP 接口 `income_vip`、`balancesheet_vip`、`cashflow_vip`。
+- 财务数据落库：默认按不同财务表分表，并把 Tushare 返回字段展开成物理列；`payload JSONB` 只作为原始数据兜底。
 - 因子定义：Python 函数优先，后续可扩展表达式 DSL、YAML 配置和自然语言生成。
 - 回测粒度：日频截面因子研究优先，后续再扩展分钟级或事件驱动回测。
 - 因子库存储：本地 PostgreSQL。

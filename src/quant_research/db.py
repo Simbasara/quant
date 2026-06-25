@@ -8,9 +8,12 @@ from psycopg.types.json import Jsonb
 
 from quant_research.financial_statement import (
     SUPPORTED_STATEMENT_TYPES,
+    build_add_financial_statement_column_sql,
     build_create_financial_statement_table_sql,
     build_financial_statement_lookup_index_sql,
     build_financial_statement_upsert_sql,
+    expanded_payload_columns,
+    infer_payload_column_type,
 )
 from quant_research.stock_daily import (
     CREATE_FACT_STOCK_DAILY_DATE_INDEX_SQL,
@@ -51,12 +54,27 @@ def upsert_financial_statement_rows(connection: psycopg.Connection, rows: Sequen
     if len(statement_types) != 1:
         raise ValueError(f"expected one statement_type per upsert batch, got: {sorted(statement_types)}")
     statement_type = next(iter(statement_types))
+    expanded_columns = expanded_payload_columns(rows)
+    with connection.cursor() as cursor:
+        for column in expanded_columns:
+            cursor.execute(
+                build_add_financial_statement_column_sql(
+                    statement_type,
+                    column,
+                    infer_payload_column_type(rows, column),
+                )
+            )
+    connection.commit()
+
     adapted_rows = []
     for row in rows:
         adapted = dict(row)
         adapted["payload"] = Jsonb(adapted["payload"])
+        payload = row.get("payload") or {}
+        for column in expanded_columns:
+            adapted[column] = payload.get(column)
         adapted_rows.append(adapted)
     with connection.cursor() as cursor:
-        cursor.executemany(build_financial_statement_upsert_sql(statement_type), adapted_rows)
+        cursor.executemany(build_financial_statement_upsert_sql(statement_type, expanded_columns), adapted_rows)
     connection.commit()
     return len(rows)

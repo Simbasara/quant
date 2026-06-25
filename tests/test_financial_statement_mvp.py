@@ -3,6 +3,7 @@ from datetime import date, datetime, timezone
 
 from quant_research.financial_statement import (
     build_financial_statement_upsert_sql,
+    expanded_payload_columns,
     table_name_for_statement_type,
     normalize_financial_statement_rows,
 )
@@ -68,7 +69,31 @@ class FinancialStatementMvpTests(unittest.TestCase):
 
         self.assertIn("INSERT INTO fact_income_statement", sql)
         self.assertIn("ON CONFLICT (statement_uid)", sql)
-        self.assertIn("payload = EXCLUDED.payload", sql)
+        self.assertIn('"payload" = EXCLUDED."payload"', sql)
+
+    def test_financial_statement_upsert_sql_expands_tushare_payload_fields(self):
+        sql = build_financial_statement_upsert_sql("income", ["oth_compr_income", "update_flag"])
+
+        self.assertIn("oth_compr_income", sql)
+        self.assertIn("update_flag", sql)
+        self.assertIn('"oth_compr_income" = EXCLUDED."oth_compr_income"', sql)
+
+    def test_expanded_payload_columns_excludes_existing_metadata_columns(self):
+        rows = [
+            {
+                "statement_type": "income",
+                "ts_code": "002594.SZ",
+                "end_date": "20260331",
+                "payload": {
+                    "ts_code": "002594.SZ",
+                    "end_date": "20260331",
+                    "oth_compr_income": 111217000.0,
+                    "update_flag": "1",
+                },
+            }
+        ]
+
+        self.assertEqual(expanded_payload_columns(rows), ["oth_compr_income", "update_flag"])
 
     def test_statement_uid_keeps_tushare_update_versions_separate(self):
         ingested_at = datetime(2026, 6, 25, 12, 0, tzinfo=timezone.utc)

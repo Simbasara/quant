@@ -133,7 +133,7 @@ MVP 必须覆盖：
 ### 7.3 明确排除
 
 - 分钟线、Tick、Level 2。
-- 复杂财务公告日对齐、字段宽表建模和财务因子衍生计算。
+- 复杂财务公告日对齐、跨表/跨期因子宽表建模和财务因子衍生计算。
 - 行业分类和指数成分历史还原。
 - 多数据源融合。
 
@@ -151,8 +151,10 @@ MVP 必须覆盖：
 - 各表仍保留 `statement_type` 字段，取值为 `income`、`balancesheet`、`cashflow`，方便统一查询和审计。
 - 实际 Tushare 接口名记录在 `source_api`。
 - `ts_code`、`ann_date`、`f_ann_date`、`end_date`、`report_type`、`comp_type`、`end_type`、`update_flag` 用于版本识别。
-- 完整原始字段保存到 `payload JSONB`。
-- MVP 只做原始入库，不做财务字段宽表展开、公告日可得性门禁或财务因子计算。
+- Tushare 返回字段必须展开成物理列，方便 SQL、Navicat 和因子计算直接使用。
+- 完整原始字段同时保存到 `payload JSONB`，用于字段回溯和接口变更兜底。
+- 新增字段必须自动补列，不允许只存在于 JSONB 中。
+- MVP 只做原始字段展开入库，不做跨表/跨期因子宽表、公告日可得性门禁或财务因子计算。
 
 ## 8. PostgreSQL 数据契约
 

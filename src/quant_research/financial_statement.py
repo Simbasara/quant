@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 from datetime import date, datetime
 from typing import Any, Iterable
 
@@ -15,6 +16,7 @@ FINANCIAL_STATEMENT_TABLES = {
     "balancesheet": "fact_balance_sheet",
     "cashflow": "fact_cash_flow",
 }
+IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 FINANCIAL_STATEMENT_COLUMNS = (
@@ -42,6 +44,12 @@ def table_name_for_statement_type(statement_type: str) -> str:
     if statement_type not in FINANCIAL_STATEMENT_TABLES:
         raise ValueError(f"unsupported statement_type: {statement_type}")
     return FINANCIAL_STATEMENT_TABLES[statement_type]
+
+
+def quote_identifier(identifier: str) -> str:
+    if not IDENTIFIER_RE.fullmatch(identifier):
+        raise ValueError(f"unsafe SQL identifier: {identifier}")
+    return f'"{identifier}"'
 
 
 def build_create_financial_statement_table_sql(statement_type: str) -> str:
@@ -75,6 +83,44 @@ def build_financial_statement_lookup_index_sql(statement_type: str) -> str:
 CREATE INDEX IF NOT EXISTS idx_{table_name}_lookup
 ON {table_name} (ts_code, end_date_dt);
 """
+
+
+def expanded_payload_columns(rows: Iterable[dict[str, Any]]) -> list[str]:
+    base_columns = set(FINANCIAL_STATEMENT_COLUMNS)
+    columns = []
+    seen = set()
+    for row in rows:
+        payload = row.get("payload") or {}
+        for column in payload:
+            if column in base_columns or column in seen:
+                continue
+            quote_identifier(column)
+            seen.add(column)
+            columns.append(column)
+    return columns
+
+
+def infer_payload_column_type(rows: Iterable[dict[str, Any]], column: str) -> str:
+    values = []
+    for row in rows:
+        payload = row.get("payload") or {}
+        value = payload.get(column)
+        if value is not None:
+            values.append(value)
+    if values and all(isinstance(value, bool) for value in values):
+        return "BOOLEAN"
+    if values and all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in values):
+        return "NUMERIC"
+    return "TEXT"
+
+
+def build_add_financial_statement_column_sql(statement_type: str, column: str, column_type: str) -> str:
+    table_name = table_name_for_statement_type(statement_type)
+    quoted_column = quote_identifier(column)
+    allowed_types = {"BOOLEAN", "NUMERIC", "TEXT"}
+    if column_type not in allowed_types:
+        raise ValueError(f"unsupported PostgreSQL column type: {column_type}")
+    return f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {quoted_column} {column_type};"
 
 
 def _optional_tushare_date(value: Any) -> date | None:
@@ -163,16 +209,27 @@ def normalize_financial_statement_rows(
     return normalized
 
 
-def build_financial_statement_upsert_sql(statement_type: str) -> str:
+def build_financial_statement_upsert_sql(
+    statement_type: str,
+    expanded_columns: Iterable[str] = (),
+) -> str:
     table_name = table_name_for_statement_type(statement_type)
-    columns = ", ".join(FINANCIAL_STATEMENT_COLUMNS)
-    placeholders = ", ".join(f"%({column})s" for column in FINANCIAL_STATEMENT_COLUMNS)
+    all_columns = list(FINANCIAL_STATEMENT_COLUMNS)
+    for column in expanded_columns:
+        quote_identifier(column)
+        if column not in all_columns:
+            all_columns.append(column)
+    columns = ", ".join(quote_identifier(column) for column in all_columns)
+    placeholders = ", ".join(f"%({column})s" for column in all_columns)
     update_columns = [
         column
-        for column in FINANCIAL_STATEMENT_COLUMNS
+        for column in all_columns
         if column not in ("statement_uid", "ingested_at")
     ]
-    updates = ", ".join(f"{column} = EXCLUDED.{column}" for column in update_columns)
+    updates = ", ".join(
+        f"{quote_identifier(column)} = EXCLUDED.{quote_identifier(column)}"
+        for column in update_columns
+    )
     return f"""
 INSERT INTO {table_name} ({columns})
 VALUES ({placeholders})
