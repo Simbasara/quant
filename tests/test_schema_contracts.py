@@ -357,6 +357,123 @@ class SchemaContractTests(unittest.TestCase):
         self.assertIn("factor.function", fields)
         self.assertIn("rebalance.frequency", fields)
 
+    def test_data_quality_schema_validates_check_severity(self):
+        from quant_research.schemas import DataQualitySchema
+
+        schema = DataQualitySchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "checks": [
+                    {
+                        "check_name": "missing_close",
+                        "severity": "warning",
+                        "passed": False,
+                        "affected_dates": ["2024-01-02"],
+                        "affected_assets": ["000001.SZ"],
+                        "evidence": "close missing for one row",
+                        "recommendation": "drop or refill row before formal research",
+                    }
+                ],
+            }
+        )
+
+        self.assertTrue(schema.validate().passed)
+        self.assertEqual(schema.to_dict()["checks"][0]["severity"], "warning")
+
+    def test_lookahead_report_blocks_invalid_severity(self):
+        from quant_research.schemas import LookaheadReportSchema
+
+        schema = LookaheadReportSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "checks": [
+                    {
+                        "check_name": "future_return_leakage",
+                        "severity": "critical",
+                        "passed": False,
+                        "affected_dates": ["2024-01-02"],
+                        "affected_assets": ["000001.SZ"],
+                        "evidence": "factor referenced future_return_5d",
+                        "recommendation": "remove target return from factor inputs",
+                    }
+                ],
+            }
+        )
+
+        result = schema.validate()
+        self.assertTrue(result.has_blockers)
+        self.assertEqual(result.issues[0].field, "checks[0].severity")
+
+    def test_data_quality_and_lookahead_from_dict_accept_non_dict_roots_without_raising(self):
+        from quant_research.schemas import DataQualitySchema, LookaheadReportSchema
+
+        cases = [(DataQualitySchema, None), (LookaheadReportSchema, "bad")]
+        for schema_type, payload in cases:
+            with self.subTest(schema_type=schema_type.__name__, payload=payload):
+                schema = schema_type.from_dict(payload)
+                result = schema.validate()
+
+                self.assertTrue(result.has_blockers)
+
+    def test_data_quality_and_lookahead_malformed_check_items_validate_without_raising(self):
+        from quant_research.schemas import DataQualitySchema, LookaheadReportSchema
+
+        for schema_type in (DataQualitySchema, LookaheadReportSchema):
+            with self.subTest(schema_type=schema_type.__name__):
+                schema = schema_type.from_dict(
+                    {
+                        "schema_version": "1.0",
+                        "research_id": "research-001",
+                        "checks": ["bad"],
+                    }
+                )
+                result = schema.validate()
+                fields = {issue.field for issue in result.issues}
+
+                self.assertTrue(result.has_blockers)
+                self.assertIn("checks[0].check_name", fields)
+                self.assertIn("checks[0].severity", fields)
+                self.assertIn("checks[0].evidence", fields)
+                self.assertIn("checks[0].recommendation", fields)
+
+    def test_data_quality_and_lookahead_enforce_strict_field_types(self):
+        from quant_research.schemas import DataQualitySchema, LookaheadReportSchema
+
+        for schema_type in (DataQualitySchema, LookaheadReportSchema):
+            with self.subTest(schema_type=schema_type.__name__):
+                schema = schema_type.from_dict(
+                    {
+                        "schema_version": 1,
+                        "research_id": True,
+                        "checks": [
+                            {
+                                "check_name": 3,
+                                "severity": False,
+                                "passed": "no",
+                                "affected_dates": ["2024-01-02", ""],
+                                "affected_assets": "000001.SZ",
+                                "evidence": ["bad"],
+                                "recommendation": {"bad": "value"},
+                            }
+                        ],
+                    }
+                )
+                result = schema.validate()
+                fields = {issue.field for issue in result.issues}
+
+                self.assertTrue(result.has_blockers)
+                self.assertIn("schema_version", fields)
+                self.assertIn("research_id", fields)
+                self.assertIn("checks[0].check_name", fields)
+                self.assertIn("checks[0].severity", fields)
+                self.assertIn("checks[0].passed", fields)
+                self.assertIn("checks[0].affected_dates", fields)
+                self.assertIn("checks[0].affected_assets", fields)
+                self.assertIn("checks[0].evidence", fields)
+                self.assertIn("checks[0].recommendation", fields)
+
 
 if __name__ == "__main__":
     unittest.main()
