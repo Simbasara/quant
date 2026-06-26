@@ -40,8 +40,15 @@ class ResearchOrchestrator:
 
     def run(self, config: ResearchConfigSchema) -> ResearchRunState:
         state = ResearchRunState.created(config.research_id)
+        storage_research_id = INVALID_RESEARCH_ID_STORAGE_NAME
 
         try:
+            validation = config.validate()
+            if validation.has_blockers:
+                blocker = validation.issues[0]
+                state = state.mark_blocked("config", blocker.field, blocker.message)
+                return self._write_run_state(storage_research_id, state)
+
             try:
                 self.artifact_store.artifact_path(config.research_id, RUN_STATE_ARTIFACT)
             except ValueError as error:
@@ -49,12 +56,6 @@ class ResearchOrchestrator:
                 return self._write_run_state(INVALID_RESEARCH_ID_STORAGE_NAME, state)
 
             storage_research_id = config.research_id
-            validation = config.validate()
-            if validation.has_blockers:
-                blocker = validation.issues[0]
-                state = state.mark_blocked("config", blocker.field, blocker.message)
-                return self._write_run_state(storage_research_id, state)
-
             config_path = self.artifact_store.write_json(storage_research_id, "research_config", config.to_dict())
             state = state.with_artifact("research_config", str(config_path))
 
