@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from quant_research.agents import AuditAgent
-from quant_research.orchestration import AgentResult, AgentStatus, ResearchOrchestrator, RunStatus
+from quant_research.orchestration import AgentResult, AgentStatus, BaseAgent, ResearchOrchestrator, RunStatus
 from quant_research.schemas import DataQualitySchema, ResearchConfigSchema
 
 
@@ -122,7 +122,7 @@ def test_non_json_serializable_research_id_blocks_with_serializable_audit_state(
 
 
 def test_schema_invalid_artifact_is_not_written():
-    class BadDataAgent:
+    class BadDataAgent(BaseAgent):
         name = "data"
 
         def run(self, context):
@@ -147,8 +147,26 @@ def test_schema_invalid_artifact_is_not_written():
 
         assert result.status == RunStatus.BLOCKED
         assert result.blocked_stage == "data"
+        assert "factor" not in result.completed_stages
         assert "data_quality" not in result.artifact_paths
         assert not (Path(tmpdir) / "research-001" / "data_quality.json").exists()
+
+
+def test_factor_exception_fails_run_and_preserves_data_artifact():
+    class ExplodingFactorAgent(BaseAgent):
+        name = "factor"
+
+        def run(self, context):
+            raise RuntimeError("factor exploded")
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(tmpdir, factor_agent=ExplodingFactorAgent()).run(valid_config())
+
+        assert result.status == RunStatus.FAILED
+        assert result.blocked_stage == "factor"
+        assert result.completed_stages == ("data",)
+        assert "data_quality" in result.artifact_paths
+        assert result.error_message == "factor exploded"
 
 
 def test_lookahead_blocker_stops_before_backtest():
