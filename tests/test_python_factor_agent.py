@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from quant_research.factors import FactorExecutionContext, FactorInputBundle, PythonFactorAgent
+from quant_research.factors.loader import FactorFunctionLoadResult
 from quant_research.orchestration import AgentContext, AgentStatus
 from quant_research.schemas import FactorValueSchema, Severity
 from tests.fixtures.sample_factors import bad_shape_factor, close_to_open_return, missing_field_factor
@@ -30,6 +31,15 @@ def sample_rows():
         {"date": "2024-01-02", "asset_id": "000001.SZ", "open": 10.0, "close": 11.0},
         {"date": "2024-01-02", "asset_id": "000002.SZ", "open": 20.0, "close": 19.0},
     ]
+
+
+class _InjectedLoader:
+    def __init__(self, factor_callable):
+        self.factor_callable = factor_callable
+
+    def load(self, module_name, function_name):
+        del module_name, function_name
+        return FactorFunctionLoadResult(callable=self.factor_callable)
 
 
 def test_factor_context_returns_expected_context():
@@ -202,3 +212,27 @@ def test_python_factor_agent_blocks_schema_invalid_rows():
 
     assert result.status == AgentStatus.BLOCKED
     assert result.issues[0].field.startswith("factor_values.")
+
+
+def test_python_factor_agent_blocks_non_json_serializable_factor_values():
+    def non_serializable_metadata_factor(*, rows, parameters, context):
+        del rows, parameters
+        return [
+            {
+                "date": "2024-01-02",
+                "asset_id": "000001.SZ",
+                "factor_name": context.factor_name,
+                "factor_value": 1.0,
+                "metadata": {"bad": {"not-json"}},
+            }
+        ]
+
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(
+            input_bundle=FactorInputBundle(rows=sample_rows()),
+            loader=_InjectedLoader(non_serializable_metadata_factor),
+        ).run(agent_context(tmpdir))
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].field == "factor_values.serialization"
+    assert "JSON serializable" in result.issues[0].message or "serialization" in result.issues[0].message

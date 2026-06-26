@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import json
 
 from quant_research.factors.contracts import FactorExecutionContext, FactorInputBundle, RESERVED_LEAKAGE_FIELDS
 from quant_research.factors.loader import FactorFunctionLoader
@@ -83,6 +84,21 @@ class PythonFactorAgent(BaseAgent):
                     _blocker(
                         f"factor_values.{first_issue.field}",
                         first_issue.message,
+                    ),
+                ),
+            )
+
+        try:
+            json.dumps(artifact.to_dict(), allow_nan=False)
+        except (TypeError, ValueError) as error:
+            return AgentResult(
+                stage=self.name,
+                status=AgentStatus.BLOCKED,
+                issues=(
+                    _blocker(
+                        "factor_values.serialization",
+                        "factor values must be JSON serializable: "
+                        f"{error.__class__.__name__}: {error}",
                     ),
                 ),
             )
