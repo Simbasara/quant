@@ -1,7 +1,13 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 import pytest
 
-from quant_research.factors import FactorExecutionContext
+from quant_research.factors import FactorExecutionContext, FactorInputBundle, PythonFactorAgent
+from quant_research.orchestration import AgentContext, AgentStatus
+from quant_research.schemas import FactorValueSchema, Severity
 from tests.fixtures.sample_factors import bad_shape_factor, close_to_open_return, missing_field_factor
+from tests.test_research_orchestrator import valid_config
 
 
 def factor_context() -> FactorExecutionContext:
@@ -82,3 +88,76 @@ def test_missing_field_fixture_raises_key_error():
 
 def test_bad_shape_fixture_returns_invalid_shape():
     assert bad_shape_factor(rows=sample_rows(), parameters={}, context=factor_context()) == {"invalid": "shape"}
+
+
+def agent_context(tmpdir, function="close_to_open_return"):
+    config = valid_config()
+    config = type(config).from_dict(
+        {
+            **config.to_dict(),
+            "factor": {
+                "module": "tests.fixtures.sample_factors",
+                "function": function,
+                "parameters": {},
+            },
+        }
+    )
+    return AgentContext(research_id="research-001", config=config, artifact_root=Path(tmpdir))
+
+
+def test_python_factor_agent_emits_valid_factor_value_schema():
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(input_bundle=FactorInputBundle(rows=sample_rows())).run(agent_context(tmpdir))
+
+    artifact = result.artifacts["factor_values"]
+    assert result.status == AgentStatus.PASSED
+    assert isinstance(artifact, FactorValueSchema)
+    assert artifact.validate().passed
+    assert [row.factor_value for row in artifact.rows] == [0.1, -0.05]
+
+
+def test_python_factor_agent_blocks_reserved_leakage_fields():
+    rows = [
+        {"date": "2024-01-02", "asset_id": "000001.SZ", "open": 10.0, "close": 11.0, "forward_return": 0.2}
+    ]
+
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(input_bundle=FactorInputBundle(rows=rows)).run(agent_context(tmpdir))
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].severity == Severity.BLOCKER
+    assert result.issues[0].field == "factor.input.forward_return"
+
+
+def test_python_factor_agent_blocks_invalid_return_shape():
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(input_bundle=FactorInputBundle(rows=sample_rows())).run(
+            agent_context(tmpdir, function="bad_shape_factor")
+        )
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].field == "factor.output"
+    assert "list" in result.issues[0].message
+
+
+def test_python_factor_agent_blocks_callable_exception():
+    rows = [{"date": "2024-01-02", "asset_id": "000001.SZ", "open": 10.0}]
+
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(input_bundle=FactorInputBundle(rows=rows)).run(
+            agent_context(tmpdir, function="missing_field_factor")
+        )
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].field == "factor.execution"
+    assert "KeyError" in result.issues[0].message
+
+
+def test_python_factor_agent_blocks_schema_invalid_rows():
+    rows = [{"date": "2024-01-02", "asset_id": "", "open": 10.0, "close": 11.0}]
+
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(input_bundle=FactorInputBundle(rows=rows)).run(agent_context(tmpdir))
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].field.startswith("factor_values.")
