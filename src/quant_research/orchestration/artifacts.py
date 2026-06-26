@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 from typing import Any
+
+
+_SAFE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
 class ArtifactStore:
@@ -10,7 +14,14 @@ class ArtifactStore:
         self.root = Path(root)
 
     def artifact_path(self, research_id: str, artifact: str) -> Path:
+        self._validate_name(research_id, "research_id")
+        self._validate_name(artifact, "artifact")
         return self.root / research_id / f"{artifact}.json"
+
+    @staticmethod
+    def _validate_name(value: str, field_name: str) -> None:
+        if not value or value in {".", ".."} or not _SAFE_NAME_PATTERN.fullmatch(value):
+            raise ValueError(f"{field_name} must be a simple path name")
 
     def write_json(self, research_id: str, artifact: str, payload: dict[str, Any]) -> Path:
         path = self.artifact_path(research_id, artifact)
