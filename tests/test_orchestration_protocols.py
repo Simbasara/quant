@@ -147,7 +147,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(state.status, RunStatus.BLOCKED)
         self.assertEqual(state.blocked_stage, "audit")
         self.assertIsNone(state.current_stage)
-        self.assertEqual(state.completed_stages, ["data"])
+        self.assertEqual(state.completed_stages, ("data",))
         self.assertEqual(state.artifact_paths["data_quality"], "artifacts/research-001/data_quality.json")
         self.assertEqual(state.blockers[0]["field"], "lookahead")
         self.assertEqual(state.blockers[0]["stage"], "audit")
@@ -160,6 +160,76 @@ class ProtocolTests(unittest.TestCase):
         self.assertIsNone(state.current_stage)
         self.assertEqual(state.blocked_stage, "factor")
         self.assertEqual(state.to_dict()["error_message"], "boom")
+
+    def test_run_state_defensively_copies_input_collections(self):
+        completed_stages = ["data"]
+        blockers = [{"stage": "audit", "field": "lookahead", "message": "future leakage"}]
+        artifact_paths = {"data_quality": "artifacts/research-001/data_quality.json"}
+        state = ResearchRunState(
+            research_id="research-001",
+            status=RunStatus.BLOCKED,
+            completed_stages=completed_stages,
+            blocked_stage="audit",
+            blockers=blockers,
+            artifact_paths=artifact_paths,
+        )
+
+        completed_stages.append("factor")
+        blockers[0]["field"] = "changed"
+        artifact_paths["data_quality"] = "changed.json"
+
+        self.assertEqual(state.to_dict()["completed_stages"], ["data"])
+        self.assertEqual(state.to_dict()["blockers"][0]["field"], "lookahead")
+        self.assertEqual(
+            state.to_dict()["artifact_paths"]["data_quality"],
+            "artifacts/research-001/data_quality.json",
+        )
+
+    def test_run_state_exposes_immutable_audit_collections(self):
+        state = (
+            ResearchRunState.created("research-001")
+            .mark_running("data")
+            .mark_stage_completed("data", "data_quality", "artifacts/research-001/data_quality.json")
+            .mark_blocked("audit", "lookahead", "future leakage")
+        )
+
+        with self.assertRaises(AttributeError):
+            state.completed_stages.append("factor")
+        with self.assertRaises(TypeError):
+            state.artifact_paths["data_quality"] = "changed.json"
+        with self.assertRaises(TypeError):
+            state.blockers[0]["field"] = "changed"
+
+        self.assertEqual(state.to_dict()["completed_stages"], ["data"])
+        self.assertEqual(state.to_dict()["artifact_paths"]["data_quality"], "artifacts/research-001/data_quality.json")
+        self.assertEqual(state.to_dict()["blockers"][0]["field"], "lookahead")
+
+    def test_run_state_running_clears_terminal_metadata(self):
+        state = (
+            ResearchRunState.created("research-001")
+            .mark_blocked("audit", "lookahead", "future leakage")
+            .mark_failed("factor", "boom")
+            .mark_running("report")
+        )
+
+        self.assertEqual(state.status, RunStatus.RUNNING)
+        self.assertEqual(state.current_stage, "report")
+        self.assertIsNone(state.blocked_stage)
+        self.assertEqual(state.blockers, ())
+        self.assertIsNone(state.error_message)
+
+    def test_run_state_completed_clears_terminal_metadata(self):
+        state = (
+            ResearchRunState.created("research-001")
+            .mark_blocked("audit", "lookahead", "future leakage")
+            .mark_failed("factor", "boom")
+            .mark_completed()
+        )
+
+        self.assertEqual(state.status, RunStatus.COMPLETED)
+        self.assertIsNone(state.blocked_stage)
+        self.assertEqual(state.blockers, ())
+        self.assertIsNone(state.error_message)
 
 
 if __name__ == "__main__":

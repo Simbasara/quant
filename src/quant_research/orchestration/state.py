@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any
 
 
@@ -18,23 +20,34 @@ class ResearchRunState:
     research_id: str
     status: RunStatus
     current_stage: str | None = None
-    completed_stages: list[str] = field(default_factory=list)
+    completed_stages: tuple[str, ...] = field(default_factory=tuple)
     blocked_stage: str | None = None
-    blockers: list[dict[str, Any]] = field(default_factory=list)
-    artifact_paths: dict[str, str] = field(default_factory=dict)
+    blockers: tuple[Mapping[str, Any], ...] = field(default_factory=tuple)
+    artifact_paths: Mapping[str, str] = field(default_factory=dict)
     error_message: str | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "completed_stages", list(self.completed_stages))
-        object.__setattr__(self, "blockers", [dict(blocker) for blocker in self.blockers])
-        object.__setattr__(self, "artifact_paths", dict(self.artifact_paths))
+        object.__setattr__(self, "completed_stages", tuple(self.completed_stages))
+        object.__setattr__(
+            self,
+            "blockers",
+            tuple(MappingProxyType(dict(blocker)) for blocker in self.blockers),
+        )
+        object.__setattr__(self, "artifact_paths", MappingProxyType(dict(self.artifact_paths)))
 
     @classmethod
     def created(cls, research_id: str) -> ResearchRunState:
         return cls(research_id=research_id, status=RunStatus.CREATED)
 
     def mark_running(self, stage: str) -> ResearchRunState:
-        return replace(self, status=RunStatus.RUNNING, current_stage=stage, error_message=None)
+        return replace(
+            self,
+            status=RunStatus.RUNNING,
+            current_stage=stage,
+            blocked_stage=None,
+            blockers=(),
+            error_message=None,
+        )
 
     def mark_stage_completed(
         self, stage: str, artifact_name: str = "", artifact_path: str = ""
@@ -45,7 +58,7 @@ class ResearchRunState:
         artifact_paths = dict(self.artifact_paths)
         if artifact_name and artifact_path:
             artifact_paths[artifact_name] = artifact_path
-        return replace(self, completed_stages=completed_stages, current_stage=None, artifact_paths=artifact_paths)
+        return replace(self, completed_stages=tuple(completed_stages), current_stage=None, artifact_paths=artifact_paths)
 
     def with_artifact(self, name: str, path: str) -> ResearchRunState:
         artifact_paths = dict(self.artifact_paths)
@@ -60,7 +73,8 @@ class ResearchRunState:
             status=RunStatus.BLOCKED,
             current_stage=None,
             blocked_stage=stage,
-            blockers=blockers,
+            blockers=tuple(blockers),
+            error_message=None,
         )
 
     def mark_failed(self, stage: str, message: str) -> ResearchRunState:
@@ -69,11 +83,19 @@ class ResearchRunState:
             status=RunStatus.FAILED,
             current_stage=None,
             blocked_stage=stage,
+            blockers=(),
             error_message=message,
         )
 
     def mark_completed(self) -> ResearchRunState:
-        return replace(self, status=RunStatus.COMPLETED, current_stage=None)
+        return replace(
+            self,
+            status=RunStatus.COMPLETED,
+            current_stage=None,
+            blocked_stage=None,
+            blockers=(),
+            error_message=None,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
