@@ -44,6 +44,11 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(result.has_blockers)
         self.assertEqual(result.to_dict()["status"], "blocked")
 
+    def test_failed_agent_result_reports_blockers(self):
+        result = AgentResult(stage="backtest", status=AgentStatus.FAILED)
+
+        self.assertTrue(result.has_blockers)
+
     def test_agent_context_carries_run_inputs(self):
         with TemporaryDirectory() as tmpdir:
             context = AgentContext(
@@ -55,6 +60,66 @@ class ProtocolTests(unittest.TestCase):
 
             self.assertEqual(context.research_id, "research-001")
             self.assertEqual(context.metadata["seed"], 7)
+
+    def test_agent_context_metadata_is_defensively_immutable(self):
+        metadata = {"seed": 7}
+        context = AgentContext(
+            research_id="research-001",
+            config=valid_config(),
+            artifact_root=Path("."),
+            metadata=metadata,
+        )
+
+        metadata["seed"] = 11
+
+        self.assertEqual(context.metadata["seed"], 7)
+        with self.assertRaises(TypeError):
+            context.metadata["seed"] = 13
+
+    def test_agent_result_collections_are_defensively_immutable(self):
+        artifacts = {"data_quality": {"passed": True}}
+        issues = [
+            ValidationIssue(
+                field="coverage",
+                severity=Severity.WARNING,
+                message="low coverage",
+            )
+        ]
+        result = AgentResult(
+            stage="data",
+            status=AgentStatus.PASSED,
+            artifacts=artifacts,
+            issues=issues,
+        )
+
+        artifacts["data_quality"] = {"passed": False}
+        issues.append(
+            ValidationIssue(
+                field="lookahead",
+                severity=Severity.BLOCKER,
+                message="future data",
+            )
+        )
+
+        self.assertEqual(result.artifacts["data_quality"], {"passed": True})
+        self.assertEqual(len(result.issues), 1)
+        with self.assertRaises(TypeError):
+            result.artifacts["data_quality"] = {"passed": False}
+        with self.assertRaises(AttributeError):
+            result.issues.append(issues[1])
+
+    def test_agent_result_to_dict_serializes_artifact_objects(self):
+        class Artifact:
+            def to_dict(self):
+                return {"passed": True, "windows": (1, 5)}
+
+        result = AgentResult(
+            stage="data",
+            status=AgentStatus.PASSED,
+            artifacts={"quality": Artifact()},
+        )
+
+        self.assertEqual(result.to_dict()["artifacts"]["quality"], {"passed": True, "windows": [1, 5]})
 
     def test_base_agent_requires_run(self):
         class EmptyAgent(BaseAgent):
