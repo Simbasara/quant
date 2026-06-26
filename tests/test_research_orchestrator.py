@@ -1,3 +1,5 @@
+import json
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -96,6 +98,27 @@ def test_non_string_research_id_blocks_as_config_validation_without_normal_artif
         assert result.blocked_stage == "config"
         assert result.completed_stages == ()
         assert normal_artifacts.isdisjoint(result.artifact_paths)
+
+
+def test_non_json_serializable_research_id_blocks_with_serializable_audit_state():
+    config = replace(ResearchConfigSchema.from_dict(valid_config().to_dict()), research_id=object())
+    normal_artifacts = {
+        "data_quality",
+        "factor_values",
+        "lookahead_report",
+        "backtest_result",
+        "stat_test_result",
+        "report_manifest",
+    }
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(tmpdir).run(config)
+
+        assert result.status == RunStatus.BLOCKED
+        assert result.blocked_stage == "config"
+        assert result.completed_stages == ()
+        assert normal_artifacts.isdisjoint(result.artifact_paths)
+        json.dumps(result.to_dict())
 
 
 def test_schema_invalid_artifact_is_not_written():

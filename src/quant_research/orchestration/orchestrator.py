@@ -39,7 +39,8 @@ class ResearchOrchestrator:
         )
 
     def run(self, config: ResearchConfigSchema) -> ResearchRunState:
-        state = ResearchRunState.created(config.research_id)
+        state_research_id = config.research_id if isinstance(config.research_id, str) else str(config.research_id)
+        state = ResearchRunState.created(state_research_id)
         storage_research_id = INVALID_RESEARCH_ID_STORAGE_NAME
 
         try:
