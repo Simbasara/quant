@@ -23,6 +23,25 @@ def sample_rows():
     ]
 
 
+def test_factor_context_returns_expected_context():
+    assert factor_context().to_dict() == {
+        "research_id": "research-001",
+        "start_date": "2024-01-01",
+        "end_date": "2024-12-31",
+        "frequency": "1d",
+        "factor_name": "close_to_open_return",
+        "module": "tests.fixtures.sample_factors",
+        "function": "close_to_open_return",
+    }
+
+
+def test_sample_rows_returns_expected_rows():
+    assert sample_rows() == [
+        {"date": "2024-01-02", "asset_id": "000001.SZ", "open": 10.0, "close": 11.0},
+        {"date": "2024-01-02", "asset_id": "000002.SZ", "open": 20.0, "close": 19.0},
+    ]
+
+
 def test_close_to_open_fixture_returns_factor_rows():
     rows = close_to_open_return(rows=sample_rows(), parameters={}, context=factor_context())
 
