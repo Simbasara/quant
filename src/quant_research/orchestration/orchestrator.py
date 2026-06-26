@@ -40,9 +40,15 @@ class ResearchOrchestrator:
 
     def run(self, config: ResearchConfigSchema) -> ResearchRunState:
         state = ResearchRunState.created(config.research_id)
-        storage_research_id = self._storage_research_id(config.research_id)
 
         try:
+            try:
+                self.artifact_store.artifact_path(config.research_id, RUN_STATE_ARTIFACT)
+            except ValueError as error:
+                state = state.mark_blocked("config", "research_id", str(error))
+                return self._write_run_state(INVALID_RESEARCH_ID_STORAGE_NAME, state)
+
+            storage_research_id = config.research_id
             validation = config.validate()
             if validation.has_blockers:
                 blocker = validation.issues[0]
@@ -140,14 +146,6 @@ class ResearchOrchestrator:
             severity=Severity.BLOCKER,
             message=result.message or f"{result.stage} blocked",
         )
-
-    def _storage_research_id(self, research_id: str) -> str:
-        try:
-            self.artifact_store.artifact_path(research_id, RUN_STATE_ARTIFACT)
-        except ValueError:
-            return INVALID_RESEARCH_ID_STORAGE_NAME
-        return research_id
-
 
 def _artifact_payload(artifact: Any) -> dict[str, Any]:
     if hasattr(artifact, "to_dict"):

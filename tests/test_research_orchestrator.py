@@ -55,6 +55,29 @@ def test_config_blocker_prevents_agents_from_running():
         assert result.completed_stages == ()
 
 
+def test_path_unsafe_research_id_blocks_before_agents_and_normal_artifacts():
+    config = ResearchConfigSchema.from_dict({**valid_config().to_dict(), "research_id": "bad/id"})
+    normal_artifacts = {
+        "data_quality",
+        "factor_values",
+        "lookahead_report",
+        "backtest_result",
+        "stat_test_result",
+        "report_manifest",
+    }
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(tmpdir).run(config)
+
+        assert result.status == RunStatus.BLOCKED
+        assert result.blocked_stage == "config"
+        assert result.completed_stages == ()
+        assert normal_artifacts.isdisjoint(result.artifact_paths)
+        for artifact_name in normal_artifacts:
+            assert not (Path(tmpdir) / "bad" / f"{artifact_name}.json").exists()
+        assert not (Path(tmpdir) / "_invalid_research_id" / "data_quality.json").exists()
+
+
 def test_schema_invalid_artifact_is_not_written():
     class BadDataAgent:
         name = "data"
