@@ -253,7 +253,7 @@ Add `PostgresDailyBarReader` with query construction, parameter usage, and daily
 
 ### Card 3: Universe Resolver
 
-Add universe resolution for `asset`, `assets`, and latest-available `index` constituents.
+Add universe resolution for `asset` and latest-available `index` constituents.
 
 ### Card 4: Data Quality Builder
 
