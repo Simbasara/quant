@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from quant_research.factors.contracts import FactorExecutionContext, FactorInputBundle, RESERVED_LEAKAGE_FIELDS
 from quant_research.factors.loader import FactorFunctionLoader
 from quant_research.orchestration import AgentContext, AgentResult, AgentStatus, BaseAgent
@@ -35,10 +37,18 @@ class PythonFactorAgent(BaseAgent):
         if leakage_issue is not None:
             return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=(leakage_issue,))
 
+        raw_parameters = context.config.factor.get("parameters", {})
+        if not isinstance(raw_parameters, Mapping):
+            return AgentResult(
+                stage=self.name,
+                status=AgentStatus.BLOCKED,
+                issues=(_blocker("factor.parameters", "factor.parameters must be a dict"),),
+            )
+
         try:
             output_rows = load_result.callable(
                 rows=self.input_bundle.rows_as_dicts(),
-                parameters=dict(context.config.factor.get("parameters", {})),
+                parameters=dict(raw_parameters),
                 context=execution_context,
             )
         except Exception as error:

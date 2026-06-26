@@ -9,6 +9,9 @@ from quant_research.schemas import FactorValueSchema, Severity
 from tests.fixtures.sample_factors import bad_shape_factor, close_to_open_return, missing_field_factor
 from tests.test_research_orchestrator import valid_config
 
+_DEFAULT_PARAMETERS = object()
+_OMIT_PARAMETERS = object()
+
 
 def factor_context() -> FactorExecutionContext:
     return FactorExecutionContext(
@@ -90,16 +93,20 @@ def test_bad_shape_fixture_returns_invalid_shape():
     assert bad_shape_factor(rows=sample_rows(), parameters={}, context=factor_context()) == {"invalid": "shape"}
 
 
-def agent_context(tmpdir, function="close_to_open_return"):
+def agent_context(tmpdir, function="close_to_open_return", parameters=_DEFAULT_PARAMETERS):
     config = valid_config()
+    factor_config = {
+        "module": "tests.fixtures.sample_factors",
+        "function": function,
+    }
+    if parameters is _DEFAULT_PARAMETERS:
+        factor_config["parameters"] = {}
+    elif parameters is not _OMIT_PARAMETERS:
+        factor_config["parameters"] = parameters
     config = type(config).from_dict(
         {
             **config.to_dict(),
-            "factor": {
-                "module": "tests.fixtures.sample_factors",
-                "function": function,
-                "parameters": {},
-            },
+            "factor": factor_config,
         }
     )
     return AgentContext(research_id="research-001", config=config, artifact_root=Path(tmpdir))
@@ -114,6 +121,40 @@ def test_python_factor_agent_emits_valid_factor_value_schema():
     assert isinstance(artifact, FactorValueSchema)
     assert artifact.validate().passed
     assert [row.factor_value for row in artifact.rows] == [0.1, -0.05]
+
+
+def test_python_factor_agent_allows_omitted_parameters():
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(input_bundle=FactorInputBundle(rows=sample_rows())).run(
+            agent_context(tmpdir, parameters=_OMIT_PARAMETERS)
+        )
+
+    assert result.status == AgentStatus.PASSED
+    assert [row.factor_value for row in result.artifacts["factor_values"].rows] == [0.1, -0.05]
+
+
+def test_python_factor_agent_blocks_none_parameters():
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(input_bundle=FactorInputBundle(rows=sample_rows())).run(
+            agent_context(tmpdir, parameters=None)
+        )
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].severity == Severity.BLOCKER
+    assert result.issues[0].field == "factor.parameters"
+    assert "factor.parameters must be a dict" in result.issues[0].message
+
+
+def test_python_factor_agent_blocks_scalar_parameters():
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(input_bundle=FactorInputBundle(rows=sample_rows())).run(
+            agent_context(tmpdir, parameters="invalid")
+        )
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].severity == Severity.BLOCKER
+    assert result.issues[0].field == "factor.parameters"
+    assert "factor.parameters must be a dict" in result.issues[0].message
 
 
 def test_python_factor_agent_blocks_reserved_leakage_fields():
