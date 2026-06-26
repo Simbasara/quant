@@ -166,6 +166,11 @@ def test_factor_exception_fails_run_and_preserves_data_artifact():
         assert result.blocked_stage == "factor"
         assert result.completed_stages == ("data",)
         assert "data_quality" in result.artifact_paths
+        data_quality_path = Path(result.artifact_paths["data_quality"])
+        assert data_quality_path.exists()
+        data_quality = json.loads(data_quality_path.read_text())
+        assert data_quality["research_id"] == "research-001"
+        assert data_quality["checks"][0]["check_name"] == "stub_data_quality"
         assert result.error_message == "factor exploded"
 
 
