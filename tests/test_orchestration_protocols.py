@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from quant_research.schemas import ResearchConfigSchema, Severity, ValidationIssue
+from quant_research.orchestration import ResearchRunState, RunStatus
 from quant_research.orchestration.protocols import AgentContext, AgentResult, AgentStatus, BaseAgent
 
 
@@ -133,6 +134,27 @@ class ProtocolTests(unittest.TestCase):
                     artifact_root=Path("."),
                 )
             )
+
+    def test_run_state_records_completion_and_blockers(self):
+        state = (
+            ResearchRunState.created("research-001")
+            .mark_running("data")
+            .mark_stage_completed("data")
+            .with_artifact("data_quality", "artifacts/research-001/data_quality.json")
+            .mark_blocked("audit", [{"field": "lookahead", "message": "future return leakage"}])
+        )
+
+        self.assertEqual(state.status, RunStatus.BLOCKED)
+        self.assertEqual(state.blocked_stage, "audit")
+        self.assertEqual(state.completed_stages, ["data"])
+        self.assertEqual(state.artifact_paths["data_quality"], "artifacts/research-001/data_quality.json")
+        self.assertEqual(state.blockers[0]["field"], "lookahead")
+
+    def test_run_state_serializes_failure(self):
+        state = ResearchRunState.created("research-001").mark_failed("backtest failed")
+
+        self.assertEqual(state.status, RunStatus.FAILED)
+        self.assertEqual(state.to_dict()["error_message"], "backtest failed")
 
 
 if __name__ == "__main__":
