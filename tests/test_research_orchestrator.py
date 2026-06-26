@@ -266,3 +266,50 @@ def test_orchestrator_runs_with_python_factor_agent_and_writes_real_factor_value
     assert factor_values["rows"][0]["factor_name"] == "close_to_open_return"
     assert [row["factor_value"] for row in factor_values["rows"]] == [0.1, -0.05]
     assert factor_values["rows"][0]["metadata"]["source"] == "python_factor_agent_fixture"
+
+
+def test_orchestrator_blocks_python_factor_mixed_metadata_key_types_before_artifact_write():
+    from quant_research.factors import FactorInputBundle, PythonFactorAgent
+    from quant_research.factors.loader import FactorFunctionLoadResult
+
+    class InjectedLoader:
+        def load(self, module_name, function_name):
+            del module_name, function_name
+            return FactorFunctionLoadResult(callable=mixed_key_metadata_factor)
+
+    def mixed_key_metadata_factor(*, rows, parameters, context):
+        del rows, parameters
+        return [
+            {
+                "date": "2024-01-02",
+                "asset_id": "000001.SZ",
+                "factor_name": context.factor_name,
+                "factor_value": 1.0,
+                "metadata": {1: "int-key", "b": "str-key"},
+            }
+        ]
+
+    rows = [{"date": "2024-01-02", "asset_id": "000001.SZ", "open": 10.0, "close": 11.0}]
+    config = ResearchConfigSchema.from_dict(
+        {
+            **valid_config().to_dict(),
+            "factor": {
+                "module": "tests.fixtures.sample_factors",
+                "function": "mixed_key_metadata_factor",
+                "parameters": {},
+            },
+        }
+    )
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(
+            tmpdir,
+            factor_agent=PythonFactorAgent(input_bundle=FactorInputBundle(rows=rows), loader=InjectedLoader()),
+        ).run(config)
+
+        assert result.status == RunStatus.BLOCKED
+        assert result.blocked_stage == "factor"
+        assert result.blockers[0]["field"] == "factor_values.serialization"
+        assert "factor_values.serialization" in json.dumps(result.to_dict())
+        assert "factor_values" not in result.artifact_paths
+        assert not (Path(tmpdir) / "research-001" / "factor_values.json").exists()

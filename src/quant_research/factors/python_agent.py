@@ -89,7 +89,7 @@ class PythonFactorAgent(BaseAgent):
             )
 
         try:
-            json.dumps(artifact.to_dict(), allow_nan=False)
+            json.dumps(artifact.to_dict(), ensure_ascii=False, sort_keys=True, allow_nan=False)
         except (TypeError, ValueError) as error:
             return AgentResult(
                 stage=self.name,

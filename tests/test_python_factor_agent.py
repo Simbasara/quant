@@ -236,3 +236,26 @@ def test_python_factor_agent_blocks_non_json_serializable_factor_values():
     assert result.status == AgentStatus.BLOCKED
     assert result.issues[0].field == "factor_values.serialization"
     assert "JSON serializable" in result.issues[0].message or "serialization" in result.issues[0].message
+
+
+def test_python_factor_agent_blocks_mixed_metadata_key_types_for_sorted_json():
+    def mixed_key_metadata_factor(*, rows, parameters, context):
+        del rows, parameters
+        return [
+            {
+                "date": "2024-01-02",
+                "asset_id": "000001.SZ",
+                "factor_name": context.factor_name,
+                "factor_value": 1.0,
+                "metadata": {1: "int-key", "b": "str-key"},
+            }
+        ]
+
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(
+            input_bundle=FactorInputBundle(rows=sample_rows()),
+            loader=_InjectedLoader(mixed_key_metadata_factor),
+        ).run(agent_context(tmpdir))
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].field == "factor_values.serialization"
