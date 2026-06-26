@@ -1,8 +1,9 @@
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from quant_research.agents import AuditAgent
-from quant_research.orchestration import ResearchOrchestrator, RunStatus
-from quant_research.schemas import ResearchConfigSchema
+from quant_research.orchestration import AgentResult, AgentStatus, ResearchOrchestrator, RunStatus
+from quant_research.schemas import DataQualitySchema, ResearchConfigSchema
 
 
 def valid_config() -> ResearchConfigSchema:
@@ -52,6 +53,36 @@ def test_config_blocker_prevents_agents_from_running():
         assert result.status == RunStatus.BLOCKED
         assert result.blocked_stage == "config"
         assert result.completed_stages == ()
+
+
+def test_schema_invalid_artifact_is_not_written():
+    class BadDataAgent:
+        name = "data"
+
+        def run(self, context):
+            artifact = DataQualitySchema.from_dict(
+                {
+                    "schema_version": "1.0",
+                    "research_id": context.research_id,
+                    "checks": [
+                        {
+                            "passed": True,
+                            "affected_dates": [],
+                            "affected_assets": [],
+                            "recommendation": "invalid test artifact",
+                        }
+                    ],
+                }
+            )
+            return AgentResult(stage=self.name, status=AgentStatus.PASSED, artifacts={"data_quality": artifact})
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(tmpdir, data_agent=BadDataAgent()).run(valid_config())
+
+        assert result.status == RunStatus.BLOCKED
+        assert result.blocked_stage == "data"
+        assert "data_quality" not in result.artifact_paths
+        assert not (Path(tmpdir) / "research-001" / "data_quality.json").exists()
 
 
 def test_lookahead_blocker_stops_before_backtest():
