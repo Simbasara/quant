@@ -128,9 +128,9 @@ class ReportAgent(BaseAgent):
     def run(self, context: AgentContext) -> AgentResult:
         artifact_paths = dict(context.metadata.get("artifact_paths", {}))
         markdown_path = artifact_paths.get("research_report", str(context.artifact_root / context.research_id / "research_report.md"))
-        config_path = artifact_paths.get("research_config", str(context.artifact_root / context.research_id / "research_config.yaml"))
+        config_path = artifact_paths.get("research_config", str(context.artifact_root / context.research_id / "research_config.json"))
         artifact_paths.setdefault("data_quality", str(context.artifact_root / context.research_id / "data_quality.json"))
-        artifact_paths.setdefault("factor_values", str(context.artifact_root / context.research_id / "factor_values.parquet"))
+        artifact_paths.setdefault("factor_values", str(context.artifact_root / context.research_id / "factor_values.json"))
         artifact_paths.setdefault("lookahead_report", str(context.artifact_root / context.research_id / "lookahead_report.json"))
 
         artifact = ReportManifestSchema.from_dict(

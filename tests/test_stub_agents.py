@@ -68,6 +68,19 @@ class StubAgentTests(unittest.TestCase):
             self.assertEqual(report.checks[0].severity, "blocker")
             self.assertFalse(report.checks[0].passed)
 
+    def test_report_agent_fallback_manifest_paths_match_json_artifacts(self):
+        with TemporaryDirectory() as tmpdir:
+            context = AgentContext(
+                research_id="research-001",
+                config=valid_config(),
+                artifact_root=Path(tmpdir),
+            )
+
+            manifest = ReportAgent().run(context).artifacts["report_manifest"]
+
+            self.assertTrue(manifest.config_path.endswith("research_config.json"))
+            self.assertTrue(manifest.artifact_paths["factor_values"].endswith("factor_values.json"))
+
 
 if __name__ == "__main__":
     unittest.main()
