@@ -234,3 +234,35 @@ def test_lookahead_blocker_stops_before_backtest():
         assert result.blocked_stage == "audit"
         assert "backtest" not in result.completed_stages
         assert "backtest_result" not in result.artifact_paths
+
+
+def test_orchestrator_runs_with_python_factor_agent_and_writes_real_factor_values():
+    from quant_research.factors import FactorInputBundle, PythonFactorAgent
+
+    rows = [
+        {"date": "2024-01-02", "asset_id": "000001.SZ", "open": 10.0, "close": 11.0},
+        {"date": "2024-01-02", "asset_id": "000002.SZ", "open": 20.0, "close": 19.0},
+    ]
+    config = ResearchConfigSchema.from_dict(
+        {
+            **valid_config().to_dict(),
+            "factor": {
+                "module": "tests.fixtures.sample_factors",
+                "function": "close_to_open_return",
+                "parameters": {},
+            },
+        }
+    )
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(
+            tmpdir,
+            factor_agent=PythonFactorAgent(input_bundle=FactorInputBundle(rows=rows)),
+        ).run(config)
+
+        factor_values = json.loads(Path(result.artifact_paths["factor_values"]).read_text())
+
+    assert result.status == RunStatus.COMPLETED
+    assert factor_values["rows"][0]["factor_name"] == "close_to_open_return"
+    assert [row["factor_value"] for row in factor_values["rows"]] == [0.1, -0.05]
+    assert factor_values["rows"][0]["metadata"]["source"] == "python_factor_agent_fixture"
