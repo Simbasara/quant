@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 from quant_research.agents import AuditAgent
 from quant_research.orchestration import AgentResult, AgentStatus, BaseAgent, ResearchOrchestrator, RunStatus
-from quant_research.schemas import DataQualitySchema, ResearchConfigSchema
+from quant_research.schemas import DataQualitySchema, ResearchConfigSchema, Severity, ValidationIssue
 
 
 def valid_config() -> ResearchConfigSchema:
@@ -150,6 +150,58 @@ def test_schema_invalid_artifact_is_not_written():
         assert "factor" not in result.completed_stages
         assert "data_quality" not in result.artifact_paths
         assert not (Path(tmpdir) / "research-001" / "data_quality.json").exists()
+
+
+def test_non_blocking_agent_issues_are_persisted_without_stopping_run():
+    class WarningDataAgent(BaseAgent):
+        name = "data"
+
+        def run(self, context):
+            artifact = DataQualitySchema.from_dict(
+                {
+                    "schema_version": "1.0",
+                    "research_id": context.research_id,
+                    "checks": [
+                        {
+                            "check_name": "coverage",
+                            "severity": "warning",
+                            "passed": True,
+                            "affected_dates": [],
+                            "affected_assets": [],
+                            "evidence": "coverage=0.5",
+                            "recommendation": "review coverage before approval",
+                        }
+                    ],
+                }
+            )
+            return AgentResult(
+                stage=self.name,
+                status=AgentStatus.PASSED,
+                artifacts={"data_quality": artifact},
+                issues=[
+                    ValidationIssue(
+                        field="coverage",
+                        severity=Severity.WARNING,
+                        message="low coverage",
+                    )
+                ],
+            )
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(tmpdir, data_agent=WarningDataAgent()).run(valid_config())
+
+        assert result.status == RunStatus.COMPLETED
+        expected_issue = {
+            "stage": "data",
+            "field": "coverage",
+            "severity": "warning",
+            "message": "low coverage",
+        }
+        assert expected_issue in result.to_dict()["issues"]
+
+        run_state_path = Path(result.artifact_paths["run_state"])
+        run_state = json.loads(run_state_path.read_text())
+        assert expected_issue in run_state["issues"]
 
 
 def test_factor_exception_fails_run_and_preserves_data_artifact():

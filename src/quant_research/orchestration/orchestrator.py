@@ -70,6 +70,7 @@ class ResearchOrchestrator:
                     metadata={"artifact_paths": dict(state.artifact_paths)},
                 )
                 result = agent.run(context)
+                state = state.with_non_blocking_issues(stage, result.issues)
 
                 schema_blocker = self._schema_blocker(result)
                 if schema_blocker is not None:

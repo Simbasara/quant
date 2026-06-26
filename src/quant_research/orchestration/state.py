@@ -23,6 +23,7 @@ class ResearchRunState:
     completed_stages: tuple[str, ...] = field(default_factory=tuple)
     blocked_stage: str | None = None
     blockers: tuple[Mapping[str, Any], ...] = field(default_factory=tuple)
+    issues: tuple[Mapping[str, Any], ...] = field(default_factory=tuple)
     artifact_paths: Mapping[str, str] = field(default_factory=dict)
     error_message: str | None = None
 
@@ -32,6 +33,11 @@ class ResearchRunState:
             self,
             "blockers",
             tuple(MappingProxyType(dict(blocker)) for blocker in self.blockers),
+        )
+        object.__setattr__(
+            self,
+            "issues",
+            tuple(MappingProxyType(dict(issue)) for issue in self.issues),
         )
         object.__setattr__(self, "artifact_paths", MappingProxyType(dict(self.artifact_paths)))
 
@@ -64,6 +70,23 @@ class ResearchRunState:
         artifact_paths = dict(self.artifact_paths)
         artifact_paths[name] = path
         return replace(self, artifact_paths=artifact_paths)
+
+    def with_non_blocking_issues(self, stage: str, issues: tuple[Any, ...]) -> ResearchRunState:
+        issue_records = list(self.issues)
+        for issue in issues:
+            severity = getattr(issue, "severity", "")
+            severity_value = getattr(severity, "value", severity)
+            if severity_value == "blocker":
+                continue
+            issue_records.append(
+                {
+                    "stage": stage,
+                    "field": getattr(issue, "field", ""),
+                    "severity": severity_value,
+                    "message": getattr(issue, "message", ""),
+                }
+            )
+        return replace(self, issues=tuple(issue_records))
 
     def mark_blocked(self, stage: str, field: str, message: str) -> ResearchRunState:
         blockers = list(self.blockers)
@@ -105,6 +128,7 @@ class ResearchRunState:
             "completed_stages": list(self.completed_stages),
             "blocked_stage": self.blocked_stage,
             "blockers": [dict(blocker) for blocker in self.blockers],
+            "issues": [dict(issue) for issue in self.issues],
             "artifact_paths": dict(self.artifact_paths),
             "error_message": self.error_message,
         }
