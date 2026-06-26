@@ -25,6 +25,16 @@ class FactorFunctionLoader:
             return FactorFunctionLoadResult(
                 issues=(_blocker("factor.function", "factor.function must be a non-empty string"),)
             )
+        if module_name.strip() == "":
+            return FactorFunctionLoadResult(issues=(_blocker("factor.module", "factor.module must be a non-empty string"),))
+        if not _is_valid_module_name(module_name):
+            return FactorFunctionLoadResult(
+                issues=(_blocker("factor.module", f"invalid module name {module_name!r}"),)
+            )
+        if not function_name.isidentifier():
+            return FactorFunctionLoadResult(
+                issues=(_blocker("factor.function", f"invalid function name {function_name!r}"),)
+            )
 
         try:
             module = import_module(module_name)
@@ -55,3 +65,7 @@ class FactorFunctionLoader:
 
 def _blocker(field: str, message: str) -> ValidationIssue:
     return ValidationIssue(field=field, severity=Severity.BLOCKER, message=message)
+
+
+def _is_valid_module_name(module_name: str) -> bool:
+    return all(segment.isidentifier() for segment in module_name.split("."))
