@@ -1,0 +1,64 @@
+from tempfile import TemporaryDirectory
+
+from quant_research.agents import AuditAgent
+from quant_research.orchestration import ResearchOrchestrator, RunStatus
+from quant_research.schemas import ResearchConfigSchema
+
+
+def valid_config() -> ResearchConfigSchema:
+    return ResearchConfigSchema.from_dict(
+        {
+            "schema_version": "1.0",
+            "research_id": "research-001",
+            "research_name": "Five day reversal",
+            "hypothesis": "Recent losers mean revert over one week",
+            "market": "cn_a",
+            "universe": {"type": "index", "value": "000300.SH"},
+            "start_date": "2024-01-01",
+            "end_date": "2024-12-31",
+            "frequency": "1d",
+            "factor": {"module": "factors.reversal", "function": "build_factor", "parameters": {"window": 5}},
+            "forward_returns": [1, 5, 20],
+            "costs": {"commission_bps": 3.0, "slippage_bps": 5.0},
+            "rebalance": {"frequency": "5d", "groups": 5},
+            "neutralization": {"industry": True, "market_cap": False},
+        }
+    )
+
+
+def test_successful_run_writes_expected_artifacts():
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(tmpdir).run(valid_config())
+
+        assert result.status == RunStatus.COMPLETED
+        assert set(result.artifact_paths) == {
+            "research_config",
+            "data_quality",
+            "factor_values",
+            "lookahead_report",
+            "backtest_result",
+            "stat_test_result",
+            "report_manifest",
+            "run_state",
+        }
+
+
+def test_config_blocker_prevents_agents_from_running():
+    config = ResearchConfigSchema.from_dict({**valid_config().to_dict(), "research_id": ""})
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(tmpdir).run(config)
+
+        assert result.status == RunStatus.BLOCKED
+        assert result.blocked_stage == "config"
+        assert result.completed_stages == ()
+
+
+def test_lookahead_blocker_stops_before_backtest():
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(tmpdir, audit_agent=AuditAgent(force_blocker=True)).run(valid_config())
+
+        assert result.status == RunStatus.BLOCKED
+        assert result.blocked_stage == "audit"
+        assert "backtest" not in result.completed_stages
+        assert "backtest_result" not in result.artifact_paths
