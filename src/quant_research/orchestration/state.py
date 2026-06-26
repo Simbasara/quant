@@ -36,28 +36,41 @@ class ResearchRunState:
     def mark_running(self, stage: str) -> ResearchRunState:
         return replace(self, status=RunStatus.RUNNING, current_stage=stage, error_message=None)
 
-    def mark_stage_completed(self, stage: str) -> ResearchRunState:
+    def mark_stage_completed(
+        self, stage: str, artifact_name: str = "", artifact_path: str = ""
+    ) -> ResearchRunState:
         completed_stages = list(self.completed_stages)
         if stage not in completed_stages:
             completed_stages.append(stage)
-        return replace(self, completed_stages=completed_stages, current_stage=None)
+        artifact_paths = dict(self.artifact_paths)
+        if artifact_name and artifact_path:
+            artifact_paths[artifact_name] = artifact_path
+        return replace(self, completed_stages=completed_stages, current_stage=None, artifact_paths=artifact_paths)
 
     def with_artifact(self, name: str, path: str) -> ResearchRunState:
         artifact_paths = dict(self.artifact_paths)
         artifact_paths[name] = path
         return replace(self, artifact_paths=artifact_paths)
 
-    def mark_blocked(self, stage: str, blockers: list[dict[str, Any]]) -> ResearchRunState:
+    def mark_blocked(self, stage: str, field: str, message: str) -> ResearchRunState:
+        blockers = list(self.blockers)
+        blockers.append({"stage": stage, "field": field, "message": message})
         return replace(
             self,
             status=RunStatus.BLOCKED,
-            current_stage=stage,
+            current_stage=None,
             blocked_stage=stage,
-            blockers=[dict(blocker) for blocker in blockers],
+            blockers=blockers,
         )
 
-    def mark_failed(self, error_message: str) -> ResearchRunState:
-        return replace(self, status=RunStatus.FAILED, error_message=error_message)
+    def mark_failed(self, stage: str, message: str) -> ResearchRunState:
+        return replace(
+            self,
+            status=RunStatus.FAILED,
+            current_stage=None,
+            blocked_stage=stage,
+            error_message=message,
+        )
 
     def mark_completed(self) -> ResearchRunState:
         return replace(self, status=RunStatus.COMPLETED, current_stage=None)
