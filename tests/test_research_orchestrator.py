@@ -1,11 +1,14 @@
 import json
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from quant_research.agents import AuditAgent
+from quant_research.agents import AuditAgent, PostgresDataAgent
+from quant_research.factors import PythonFactorAgent
 from quant_research.orchestration import AgentResult, AgentStatus, BaseAgent, ResearchOrchestrator, RunStatus
 from quant_research.schemas import DataQualitySchema, ResearchConfigSchema, Severity, ValidationIssue
+from tests.fixtures.fake_postgres import FakeConnection, FakeConnectionFactory
 
 
 def valid_config() -> ResearchConfigSchema:
@@ -313,6 +316,68 @@ def test_orchestrator_runs_with_python_factor_agent_and_writes_real_factor_value
     assert factor_values["rows"][0]["factor_name"] == "close_to_open_return"
     assert [row["factor_value"] for row in factor_values["rows"]] == [0.1, -0.05]
     assert factor_values["rows"][0]["metadata"]["source"] == "python_factor_agent_fixture"
+
+
+def test_orchestrator_passes_postgres_factor_input_artifact_to_python_factor_agent():
+    from tests.test_postgres_daily_reader import make_daily_row
+
+    config = ResearchConfigSchema.from_dict(
+        {
+            **valid_config().to_dict(),
+            "universe": {"type": "asset", "value": "000001.SZ"},
+            "factor": {
+                "module": "tests.fixtures.sample_factors",
+                "function": "close_to_open_return",
+                "parameters": {},
+            },
+        }
+    )
+    connection = FakeConnection(
+        result_queue=[
+            [
+                make_daily_row(
+                    ts_code="000001.SZ",
+                    open=Decimal("10.00"),
+                    close=Decimal("10.50"),
+                )
+            ]
+        ]
+    )
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(
+            tmpdir,
+            data_agent=PostgresDataAgent(
+                "postgresql://test/db",
+                connection_factory=FakeConnectionFactory(connection),
+            ),
+            factor_agent=PythonFactorAgent(),
+        ).run(config)
+
+        assert result.status == RunStatus.COMPLETED
+        assert set(result.artifact_paths) == {
+            "research_config",
+            "data_quality",
+            "factor_input",
+            "factor_values",
+            "lookahead_report",
+            "backtest_result",
+            "stat_test_result",
+            "report_manifest",
+            "run_state",
+        }
+
+        factor_input = json.loads(Path(result.artifact_paths["factor_input"]).read_text())
+        assert factor_input["source"] == "postgres.fact_stock_daily"
+        assert factor_input["rows"][0]["asset_id"] == "000001.SZ"
+
+        factor_values = json.loads(Path(result.artifact_paths["factor_values"]).read_text())
+        assert factor_values["rows"][0]["factor_name"] == "close_to_open_return"
+        assert factor_values["rows"][0]["factor_value"] == 0.05
+        assert factor_values["rows"][0]["metadata"]["source"] == "python_factor_agent_fixture"
+
+    assert len(connection.executed) == 1
+    assert "FROM fact_stock_daily" in connection.executed[0][0]
 
 
 def test_orchestrator_blocks_python_factor_mixed_metadata_key_types_before_artifact_write():
