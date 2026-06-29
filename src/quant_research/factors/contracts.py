@@ -11,6 +11,22 @@ RESERVED_LEAKAGE_FIELDS = frozenset(
 )
 
 
+def _freeze_json_like(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _freeze_json_like(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_json_like(item) for item in value)
+    return value
+
+
+def _thaw_json_like(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _thaw_json_like(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_thaw_json_like(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True)
 class FactorExecutionContext:
     research_id: str
@@ -49,15 +65,15 @@ class FactorInputBundle:
         research_id: str = "",
         metadata: Mapping[str, Any] | None = None,
     ) -> None:
-        copied_rows = tuple(MappingProxyType(dict(row)) for row in rows)
+        copied_rows = tuple(_freeze_json_like(row) for row in rows)
         object.__setattr__(self, "rows", copied_rows)
         object.__setattr__(self, "source", source)
-        object.__setattr__(self, "field_availability", MappingProxyType(dict(field_availability or {})))
+        object.__setattr__(self, "field_availability", _freeze_json_like(field_availability or {}))
         object.__setattr__(self, "research_id", research_id)
-        object.__setattr__(self, "metadata", MappingProxyType(dict(metadata or {})))
+        object.__setattr__(self, "metadata", _freeze_json_like(metadata or {}))
 
     def rows_as_dicts(self) -> list[dict[str, Any]]:
-        return [dict(row) for row in self.rows]
+        return [_thaw_json_like(row) for row in self.rows]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -65,8 +81,8 @@ class FactorInputBundle:
             "research_id": self.research_id,
             "rows": self.rows_as_dicts(),
             "source": self.source,
-            "field_availability": dict(self.field_availability),
-            "metadata": dict(self.metadata),
+            "field_availability": _thaw_json_like(self.field_availability),
+            "metadata": _thaw_json_like(self.metadata),
         }
 
     @classmethod

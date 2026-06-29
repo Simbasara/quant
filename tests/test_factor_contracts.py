@@ -1,3 +1,4 @@
+import json
 from dataclasses import FrozenInstanceError
 
 import pytest
@@ -102,6 +103,57 @@ def test_factor_input_bundle_is_frozen_with_immutable_mappings():
         bundle.field_availability["close"] = "2099-01-01"
     with pytest.raises(TypeError):
         bundle.metadata["dataset"] = "changed"
+
+
+def test_factor_input_bundle_copies_nested_input_containers():
+    source_rows = [
+        {
+            "asset_id": "000001.SZ",
+            "details": {"tags": ["liquid"], "limits": {"lower": 10.0}},
+        }
+    ]
+    source_metadata = {"query": {"columns": ["close"], "filters": {"active": True}}}
+    bundle = FactorInputBundle(rows=source_rows, metadata=source_metadata)
+
+    source_rows[0]["details"]["tags"].append("changed")
+    source_rows[0]["details"]["limits"]["lower"] = 0.0
+    source_metadata["query"]["columns"].append("open")
+    source_metadata["query"]["filters"]["active"] = False
+
+    assert bundle.rows_as_dicts()[0]["details"] == {
+        "tags": ["liquid"],
+        "limits": {"lower": 10.0},
+    }
+    assert bundle.to_dict()["metadata"] == {
+        "query": {"columns": ["close"], "filters": {"active": True}}
+    }
+
+
+def test_factor_input_bundle_nested_containers_are_immutable():
+    bundle = FactorInputBundle(
+        rows=[{"details": {"tags": ["liquid"]}}],
+        metadata={"query": {"filters": {"active": True}}},
+    )
+
+    with pytest.raises(TypeError):
+        bundle.rows[0]["details"]["tags"][0] = "changed"
+    with pytest.raises(TypeError):
+        bundle.metadata["query"]["filters"]["active"] = False
+
+
+def test_factor_input_bundle_serialized_nested_containers_are_independent_and_json_safe():
+    bundle = FactorInputBundle(
+        rows=[{"details": {"tags": ["liquid"]}}],
+        metadata={"query": {"columns": ("close",)}},
+    )
+
+    payload = bundle.to_dict()
+    payload["rows"][0]["details"]["tags"].append("changed")
+    payload["metadata"]["query"]["columns"].append("open")
+
+    assert bundle.to_dict()["rows"][0]["details"]["tags"] == ["liquid"]
+    assert bundle.to_dict()["metadata"]["query"]["columns"] == ["close"]
+    json.dumps(bundle.to_dict())
 
 
 def test_factor_input_bundle_from_dict_uses_safe_defaults_for_invalid_fields():
