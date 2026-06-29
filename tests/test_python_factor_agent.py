@@ -205,6 +205,57 @@ def test_python_factor_agent_blocks_malformed_factor_input_artifact_json_when_bu
     assert "JSON" in result.issues[0].message or "Expecting" in result.issues[0].message
 
 
+def _row_ignoring_factor(*, rows, parameters, context):
+    del rows, parameters
+    return [
+        {
+            "date": "2024-01-02",
+            "asset_id": "000001.SZ",
+            "factor_name": context.factor_name,
+            "factor_value": 1.0,
+            "metadata": {},
+        }
+    ]
+
+
+@pytest.mark.parametrize("payload", [{"source": "data-agent"}, {"rows": "invalid"}])
+def test_python_factor_agent_blocks_factor_input_artifact_without_row_list(payload):
+    with TemporaryDirectory() as tmpdir:
+        artifact_path = write_factor_input_artifact(tmpdir, payload)
+        result = PythonFactorAgent(loader=_InjectedLoader(_row_ignoring_factor)).run(
+            agent_context(tmpdir, metadata={"artifact_paths": {"factor_input": str(artifact_path)}})
+        )
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].severity == Severity.BLOCKER
+    assert result.issues[0].field.startswith("factor.input.rows")
+    assert "rows must be a list of row objects" in result.issues[0].message
+
+
+def test_python_factor_agent_blocks_factor_input_artifact_with_non_object_row():
+    with TemporaryDirectory() as tmpdir:
+        artifact_path = write_factor_input_artifact(tmpdir, {"rows": [sample_rows()[0], "invalid"]})
+        result = PythonFactorAgent(loader=_InjectedLoader(_row_ignoring_factor)).run(
+            agent_context(tmpdir, metadata={"artifact_paths": {"factor_input": str(artifact_path)}})
+        )
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].severity == Severity.BLOCKER
+    assert result.issues[0].field.startswith("factor.input.rows")
+    assert "rows must be a list of row objects" in result.issues[0].message
+
+
+def test_python_factor_agent_uses_explicit_input_bundle_before_bad_artifact_path():
+    with TemporaryDirectory() as tmpdir:
+        artifact_path = write_factor_input_artifact(tmpdir, {"rows": "invalid"})
+        result = PythonFactorAgent(input_bundle=FactorInputBundle(rows=sample_rows())).run(
+            agent_context(tmpdir, metadata={"artifact_paths": {"factor_input": str(artifact_path)}})
+        )
+
+    assert result.status == AgentStatus.PASSED
+    assert [row.factor_value for row in result.artifacts["factor_values"].rows] == [0.1, -0.05]
+
+
 def test_python_factor_agent_blocks_reserved_leakage_fields_from_factor_input_artifact():
     rows = [
         {"date": "2024-01-02", "asset_id": "000001.SZ", "open": 10.0, "close": 11.0, "forward_return": 0.2}

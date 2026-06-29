@@ -136,6 +136,10 @@ class PythonFactorAgent(BaseAgent):
                 f"factor_input artifact payload must be a JSON object, got {type(payload).__name__}",
             )
 
+        rows_issue = self._artifact_rows_issue(payload)
+        if rows_issue is not None:
+            return FactorInputBundle(), rows_issue
+
         try:
             return FactorInputBundle.from_dict(payload), None
         except Exception as error:
@@ -143,6 +147,23 @@ class PythonFactorAgent(BaseAgent):
                 "factor.input",
                 f"failed to parse factor_input artifact: {error.__class__.__name__}: {error}",
             )
+
+    def _artifact_rows_issue(self, payload: dict) -> ValidationIssue | None:
+        rows = payload.get("rows")
+        if "rows" not in payload or not isinstance(rows, list):
+            return _blocker(
+                "factor.input.rows",
+                "factor_input artifact rows must be a list of row objects",
+            )
+
+        for row_index, row in enumerate(rows):
+            if not isinstance(row, Mapping):
+                return _blocker(
+                    f"factor.input.rows.{row_index}",
+                    "factor_input artifact rows must be a list of row objects",
+                )
+
+        return None
 
     def _reserved_field_issue(self, input_bundle: FactorInputBundle) -> ValidationIssue | None:
         for row_index, row in enumerate(input_bundle.rows):
