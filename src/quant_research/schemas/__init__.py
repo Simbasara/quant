@@ -5,6 +5,7 @@ from quant_research.schemas.factor_values import FactorValueRow, FactorValueSche
 from quant_research.schemas.lookahead import LookaheadCheck, LookaheadReportSchema
 from quant_research.schemas.report_manifest import ReportManifestSchema
 from quant_research.schemas.research_config import ResearchConfigSchema
+from quant_research.schemas.stat_test_result import StatTestResultSchema
 
 __all__ = [
     "BacktestResultSchema",
@@ -17,6 +18,7 @@ __all__ = [
     "ReportManifestSchema",
     "ResearchConfigSchema",
     "Severity",
+    "StatTestResultSchema",
     "ValidationIssue",
     "ValidationResult",
 ]

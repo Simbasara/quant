@@ -991,6 +991,177 @@ class SchemaContractTests(unittest.TestCase):
         self.assertEqual(direct_schema.to_dict()["artifact_paths"], "bad")
         self.assertEqual(direct_schema.to_dict()["summary"], "bad")
 
+    def test_stat_test_result_round_trips_and_validates(self):
+        from quant_research.schemas import StatTestResultSchema
+
+        payload = {
+            "schema_version": "1.0",
+            "research_id": "research-001",
+            "tests": [
+                {
+                    "method": "ic_mean_t_test",
+                    "target": "ic_1d",
+                    "statistic": 2.4,
+                    "p_value": 0.02,
+                    "confidence_interval": {"low": 0.01, "high": 0.05},
+                    "sample_size": 240,
+                    "interpretation": "IC mean is positive with first-pass statistical significance.",
+                }
+            ],
+            "robustness_slices": [
+                {"slice_name": "year_2024", "metric": "ic_mean_1d", "value": 0.03, "sample_size": 240}
+            ],
+            "multiple_testing_warning": "Single-factor run; record repeated trials separately before approval.",
+            "interpretation": "Candidate requires review; statistical significance is not a trading guarantee.",
+        }
+
+        schema = StatTestResultSchema.from_dict(payload)
+        result = schema.validate()
+
+        self.assertTrue(result.passed)
+        self.assertEqual(schema.to_dict(), payload)
+
+    def test_stat_test_result_blocks_malformed_tests(self):
+        from quant_research.schemas import StatTestResultSchema
+
+        schema = StatTestResultSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "tests": [{"method": "", "target": "", "statistic": "bad", "sample_size": 0}],
+                "robustness_slices": "bad",
+                "multiple_testing_warning": "",
+                "interpretation": "",
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("tests[0].method", fields)
+        self.assertIn("tests[0].target", fields)
+        self.assertIn("tests[0].statistic", fields)
+        self.assertIn("tests[0].p_value", fields)
+        self.assertIn("tests[0].confidence_interval", fields)
+        self.assertIn("tests[0].sample_size", fields)
+        self.assertIn("robustness_slices", fields)
+        self.assertIn("multiple_testing_warning", fields)
+        self.assertIn("interpretation", fields)
+
+    def test_stat_test_result_blocks_non_finite_and_out_of_range_values(self):
+        import math
+
+        from quant_research.schemas import StatTestResultSchema
+
+        schema = StatTestResultSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "tests": [
+                    {
+                        "method": "ic_mean_t_test",
+                        "target": "ic_1d",
+                        "statistic": math.nan,
+                        "p_value": 2,
+                        "confidence_interval": {"low": 0.01, "high": 0.05},
+                        "sample_size": 240,
+                        "interpretation": "Invalid numeric payload should be blocked.",
+                    },
+                    {
+                        "method": "rank_ic_t_test",
+                        "target": "rank_ic_1d",
+                        "statistic": math.inf,
+                        "p_value": math.inf,
+                        "confidence_interval": {"low": 0.01, "high": 0.05},
+                        "sample_size": 240,
+                        "interpretation": "Invalid finite checks should be blocked.",
+                    },
+                ],
+                "robustness_slices": [
+                    {"slice_name": "year_2024", "metric": "ic_mean_1d", "value": math.inf, "sample_size": 240}
+                ],
+                "multiple_testing_warning": "Single-factor run; record repeated trials separately before approval.",
+                "interpretation": "Candidate requires review; statistical significance is not a trading guarantee.",
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("tests[0].statistic", fields)
+        self.assertIn("tests[0].p_value", fields)
+        self.assertIn("tests[1].statistic", fields)
+        self.assertIn("tests[1].p_value", fields)
+        self.assertIn("robustness_slices[0].value", fields)
+
+    def test_stat_test_result_blocks_malformed_confidence_intervals(self):
+        import math
+
+        from quant_research.schemas import StatTestResultSchema
+
+        schema = StatTestResultSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "tests": [
+                    {
+                        "method": "ic_mean_t_test",
+                        "target": "ic_1d",
+                        "statistic": 2.4,
+                        "p_value": 0.02,
+                        "confidence_interval": "bad",
+                        "sample_size": 240,
+                        "interpretation": "Confidence interval must be a dict.",
+                    },
+                    {
+                        "method": "rank_ic_t_test",
+                        "target": "rank_ic_1d",
+                        "statistic": 2.1,
+                        "p_value": 0.03,
+                        "confidence_interval": {},
+                        "sample_size": 240,
+                        "interpretation": "Confidence interval bounds are required.",
+                    },
+                    {
+                        "method": "long_short_t_test",
+                        "target": "long_short_1d",
+                        "statistic": 1.9,
+                        "p_value": 0.04,
+                        "confidence_interval": {"low": math.nan, "high": math.inf},
+                        "sample_size": 240,
+                        "interpretation": "Confidence interval bounds must be finite.",
+                    },
+                    {
+                        "method": "monotonicity_test",
+                        "target": "group_returns_1d",
+                        "statistic": 1.7,
+                        "p_value": 0.05,
+                        "confidence_interval": {"low": 0.05, "high": 0.01},
+                        "sample_size": 240,
+                        "interpretation": "Confidence interval low must not exceed high.",
+                    },
+                ],
+                "robustness_slices": [
+                    {"slice_name": "year_2024", "metric": "ic_mean_1d", "value": 0.03, "sample_size": 240}
+                ],
+                "multiple_testing_warning": "Single-factor run; record repeated trials separately before approval.",
+                "interpretation": "Candidate requires review; statistical significance is not a trading guarantee.",
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("tests[0].confidence_interval", fields)
+        self.assertIn("tests[1].confidence_interval.low", fields)
+        self.assertIn("tests[1].confidence_interval.high", fields)
+        self.assertIn("tests[2].confidence_interval.low", fields)
+        self.assertIn("tests[2].confidence_interval.high", fields)
+        self.assertIn("tests[3].confidence_interval", fields)
+
 
 if __name__ == "__main__":
     unittest.main()
