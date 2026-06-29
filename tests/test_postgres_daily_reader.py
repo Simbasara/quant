@@ -129,6 +129,12 @@ class PostgresDailyBarReaderTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     normalize_daily_bar_row(make_daily_row(close=value))
 
+    def test_rejects_non_finite_numeric_values(self):
+        for value in (Decimal("NaN"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "finite numeric"):
+                    normalize_daily_bar_row(make_daily_row(close=value))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from math import isfinite
 from typing import Any, Iterable, Mapping
 
 from psycopg.rows import dict_row
@@ -63,9 +64,12 @@ def _to_float(field: str, value: Any) -> float:
     if isinstance(value, bool) or not isinstance(value, (Decimal, int, float)):
         raise ValueError(f"invalid numeric value for {field}: {value!r}")
     try:
-        return float(value)
+        converted = float(value)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"invalid numeric value for {field}: {value!r}") from exc
+    if not isfinite(converted):
+        raise ValueError(f"expected finite numeric value for {field}: {value!r}")
+    return converted
 
 
 def normalize_daily_bar_row(row: Mapping[str, Any]) -> dict[str, Any]:
