@@ -38,17 +38,65 @@ class FactorInputBundle:
     rows: tuple[Mapping[str, Any], ...] = field(default_factory=tuple)
     source: str = "injected"
     field_availability: Mapping[str, str] = field(default_factory=dict)
+    research_id: str = ""
+    metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __init__(
         self,
         rows: list[Mapping[str, Any]] | tuple[Mapping[str, Any], ...] = (),
         source: str = "injected",
         field_availability: Mapping[str, str] | None = None,
+        research_id: str = "",
+        metadata: Mapping[str, Any] | None = None,
     ) -> None:
         copied_rows = tuple(MappingProxyType(dict(row)) for row in rows)
         object.__setattr__(self, "rows", copied_rows)
         object.__setattr__(self, "source", source)
         object.__setattr__(self, "field_availability", MappingProxyType(dict(field_availability or {})))
+        object.__setattr__(self, "research_id", research_id)
+        object.__setattr__(self, "metadata", MappingProxyType(dict(metadata or {})))
 
     def rows_as_dicts(self) -> list[dict[str, Any]]:
         return [dict(row) for row in self.rows]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": "1.0",
+            "research_id": self.research_id,
+            "rows": self.rows_as_dicts(),
+            "source": self.source,
+            "field_availability": dict(self.field_availability),
+            "metadata": dict(self.metadata),
+        }
+
+    @classmethod
+    def from_dict(cls, payload: object) -> FactorInputBundle:
+        if not isinstance(payload, dict):
+            payload = {}
+
+        raw_rows = payload.get("rows", ())
+        rows = (
+            raw_rows
+            if isinstance(raw_rows, (list, tuple)) and all(isinstance(row, Mapping) for row in raw_rows)
+            else ()
+        )
+
+        raw_source = payload.get("source")
+        source = raw_source if isinstance(raw_source, str) and raw_source else "artifact"
+
+        raw_research_id = payload.get("research_id")
+        research_id = raw_research_id if isinstance(raw_research_id, str) else ""
+
+        raw_field_availability = payload.get("field_availability")
+        field_availability = raw_field_availability if isinstance(raw_field_availability, Mapping) else {}
+
+        raw_metadata = payload.get("metadata")
+        metadata = raw_metadata if isinstance(raw_metadata, Mapping) else {}
+
+        return cls(
+            rows=rows,
+            source=source,
+            field_availability=field_availability,
+            research_id=research_id,
+            metadata=metadata,
+        )

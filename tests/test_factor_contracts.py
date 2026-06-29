@@ -45,6 +45,74 @@ def test_factor_input_bundle_copies_rows_and_metadata():
     assert dict(bundle.field_availability) == {"open": "2024-01-02", "close": "2024-01-02"}
 
 
+def test_factor_input_bundle_serializes_and_round_trips_with_copied_payload():
+    payload = {
+        "schema_version": "1.0",
+        "research_id": "research-001",
+        "rows": [{"date": "2024-01-02", "asset_id": "000001.SZ", "close": 11.0}],
+        "source": "postgres.fact_stock_daily",
+        "field_availability": {"close": "2024-01-02"},
+        "metadata": {"query": "daily_prices"},
+    }
+
+    bundle = FactorInputBundle.from_dict(payload)
+    serialized = bundle.to_dict()
+
+    assert serialized == payload
+    assert bundle.rows_as_dicts() == payload["rows"]
+    assert FactorInputBundle.from_dict(serialized).to_dict() == serialized
+
+    payload["rows"][0]["close"] = 99.0
+    payload["field_availability"]["close"] = "2099-01-01"
+    payload["metadata"]["query"] = "changed"
+
+    assert bundle.rows_as_dicts() == [
+        {"date": "2024-01-02", "asset_id": "000001.SZ", "close": 11.0}
+    ]
+    assert dict(bundle.field_availability) == {"close": "2024-01-02"}
+    assert dict(bundle.metadata) == {"query": "daily_prices"}
+
+
+def test_factor_input_bundle_accepts_research_id_and_metadata():
+    bundle = FactorInputBundle(
+        research_id="research-001",
+        metadata={"dataset": "daily"},
+    )
+
+    assert bundle.research_id == "research-001"
+    assert dict(bundle.metadata) == {"dataset": "daily"}
+
+
+def test_factor_input_bundle_from_dict_uses_safe_defaults_for_invalid_fields():
+    assert FactorInputBundle.from_dict(None).to_dict() == {
+        "schema_version": "1.0",
+        "research_id": "",
+        "rows": [],
+        "source": "artifact",
+        "field_availability": {},
+        "metadata": {},
+    }
+
+    bundle = FactorInputBundle.from_dict(
+        {
+            "research_id": 123,
+            "rows": "invalid",
+            "source": None,
+            "field_availability": [],
+            "metadata": "invalid",
+        }
+    )
+
+    assert bundle.to_dict() == {
+        "schema_version": "1.0",
+        "research_id": "",
+        "rows": [],
+        "source": "artifact",
+        "field_availability": {},
+        "metadata": {},
+    }
+
+
 def test_reserved_leakage_fields_are_explicit():
     assert RESERVED_LEAKAGE_FIELDS == frozenset(
         {"future_return", "forward_return", "target_return", "label", "next_close", "next_open"}
