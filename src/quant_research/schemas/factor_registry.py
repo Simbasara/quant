@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from typing import Any
 
 from quant_research.schemas.common import ValidationIssue, ValidationResult, blocker
@@ -9,14 +10,28 @@ from quant_research.schemas.data_quality import _payload_or_empty, _require_non_
 
 ALLOWED_FACTOR_STATUSES = {"draft", "candidate", "rejected", "deprecated"}
 ALLOWED_REVIEW_DECISIONS = {"pending", "rejected", "deprecated"}
+_CYCLIC_REFERENCE = object()
 
 
-def _copy_json_like(value: object) -> object:
-    if isinstance(value, dict):
-        return {key: _copy_json_like(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_copy_json_like(item) for item in value]
-    return value
+def _copy_json_like(value: object, active_container_ids: set[int] | None = None) -> object:
+    if not isinstance(value, dict | list):
+        return value
+
+    active_container_ids = active_container_ids if active_container_ids is not None else set()
+    container_id = id(value)
+    if container_id in active_container_ids:
+        return _CYCLIC_REFERENCE
+
+    active_container_ids.add(container_id)
+    try:
+        if isinstance(value, dict):
+            return {
+                key: _copy_json_like(item, active_container_ids)
+                for key, item in value.items()
+            }
+        return [_copy_json_like(item, active_container_ids) for item in value]
+    finally:
+        active_container_ids.remove(container_id)
 
 
 def _mapping_value(value: object, key: str) -> object:
@@ -26,6 +41,31 @@ def _mapping_value(value: object, key: str) -> object:
 def _require_non_empty_dict(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
     if not isinstance(value, dict) or not value:
         issues.append(blocker(field_name, f"{field_name} must be a non-empty dict"))
+
+
+def _validate_json_compatible(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
+    if value is _CYCLIC_REFERENCE:
+        issues.append(blocker(field_name, f"{field_name} contains a cyclic container reference"))
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(key, str):
+                child_field = f"{field_name}.{key}"
+            else:
+                key_label = str(key) if isinstance(key, int | float | bool) else "non-string-key"
+                child_field = f"{field_name}[{key_label}]"
+                issues.append(blocker(child_field, f"{field_name} keys must be strings"))
+            _validate_json_compatible(child_field, item, issues)
+        return
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _validate_json_compatible(f"{field_name}[{index}]", item, issues)
+        return
+    if value is None or isinstance(value, str | bool | int):
+        return
+    if isinstance(value, float) and math.isfinite(value):
+        return
+    issues.append(blocker(field_name, f"{field_name} must contain only JSON-compatible values"))
 
 
 def _validate_status(value: object, issues: list[ValidationIssue]) -> None:
@@ -107,5 +147,11 @@ class FactorRegistrySchema:
         _require_non_empty_dict("backtest_summary", self.backtest_summary, issues)
         _require_non_empty_dict("stat_summary", self.stat_summary, issues)
         _validate_review(self.review, issues)
+        _validate_json_compatible("definition", self.definition, issues)
+        _validate_json_compatible("dependencies", self.dependencies, issues)
+        _validate_json_compatible("quality_summary", self.quality_summary, issues)
+        _validate_json_compatible("backtest_summary", self.backtest_summary, issues)
+        _validate_json_compatible("stat_summary", self.stat_summary, issues)
+        _validate_json_compatible("review", self.review, issues)
 
         return ValidationResult(issues)

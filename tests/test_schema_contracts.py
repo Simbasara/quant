@@ -1,3 +1,5 @@
+import json
+import math
 import unittest
 
 from quant_research.schemas import Severity, ValidationIssue, ValidationResult
@@ -714,7 +716,7 @@ class SchemaContractTests(unittest.TestCase):
             "long_short_returns": [
                 {"date": "2024-01-02", "horizon": 1, "return": 0.03, "long_group": 5, "short_group": 1}
             ],
-            "turnover": [{"date": "2024-01-03", "portfolio": "long_short", "value": 0.25}],
+            "turnover": [{"date": "2024-01-03", "portfolio": "long_short", "value": 1.5}],
             "coverage": [{"date": "2024-01-02", "asset_count": 300, "factor_count": 298, "coverage": 0.9933}],
             "assumptions": {"price_rule": "close_to_forward_close", "adjustment": "unadjusted"},
             "warnings": ["uses current HS300 membership at or before end_date"],
@@ -797,6 +799,242 @@ class SchemaContractTests(unittest.TestCase):
         self.assertIn("turnover[0].date", fields)
         self.assertIn("turnover[0].portfolio", fields)
         self.assertIn("turnover[0].value", fields)
+
+    def test_backtest_result_blocks_non_finite_and_out_of_range_numeric_results(self):
+        from quant_research.schemas import BacktestResultSchema
+
+        payload = {
+            "schema_version": "1.0",
+            "research_id": "research-001",
+            "factor_name": "close_to_open_return",
+            "forward_return_horizons": [1],
+            "ic_series": [
+                {"date": "2024-01-02", "horizon": 1, "value": math.nan, "sample_size": 300}
+            ],
+            "rank_ic_series": [
+                {"date": "2024-01-02", "horizon": 1, "value": 1.01, "sample_size": 300}
+            ],
+            "summary_metrics": {"": 0.12, "icir_1d": math.inf, "bool_metric": True},
+            "group_returns": [
+                {"date": "2024-01-02", "horizon": 1, "group": 1, "return": math.inf, "asset_count": 60}
+            ],
+            "long_short_returns": [
+                {
+                    "date": "2024-01-02",
+                    "horizon": 1,
+                    "return": math.nan,
+                    "long_group": 5,
+                    "short_group": 1,
+                }
+            ],
+            "turnover": [{"date": "2024-01-03", "portfolio": "long_short", "value": -0.01}],
+            "coverage": [
+                {"date": "2024-01-02", "asset_count": 300, "factor_count": 298, "coverage": -0.01}
+            ],
+            "assumptions": {"price_rule": "close_to_forward_close", "adjustment": "unadjusted"},
+            "warnings": [],
+        }
+
+        result = BacktestResultSchema.from_dict(payload).validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertTrue(
+            {
+                "ic_series[0].value",
+                "rank_ic_series[0].value",
+                "summary_metrics",
+                "summary_metrics.icir_1d",
+                "summary_metrics.bool_metric",
+                "group_returns[0].return",
+                "long_short_returns[0].return",
+                "turnover[0].value",
+                "coverage[0].coverage",
+            }.issubset(fields)
+        )
+
+        invalid_key_result = BacktestResultSchema.from_dict(
+            {**payload, "summary_metrics": {1: object()}}
+        ).validate()
+        invalid_key_issues = [
+            issue for issue in invalid_key_result.issues if issue.field == "summary_metrics[1]"
+        ]
+        self.assertEqual(len(invalid_key_issues), 2)
+
+    def test_backtest_result_recursively_snapshots_input_and_serialized_values(self):
+        from quant_research.schemas import BacktestResultSchema
+
+        payload = {
+            "schema_version": "1.0",
+            "research_id": "research-001",
+            "factor_name": "close_to_open_return",
+            "forward_return_horizons": [1],
+            "ic_series": [
+                {"date": "2024-01-02", "horizon": 1, "value": 0.12, "sample_size": 300}
+            ],
+            "rank_ic_series": [
+                {"date": "2024-01-02", "horizon": 1, "value": 0.10, "sample_size": 300}
+            ],
+            "summary_metrics": {"ic_mean_1d": 0.12},
+            "group_returns": [
+                {"date": "2024-01-02", "horizon": 1, "group": 1, "return": -0.01, "asset_count": 60}
+            ],
+            "long_short_returns": [
+                {"date": "2024-01-02", "horizon": 1, "return": 0.03, "long_group": 5, "short_group": 1}
+            ],
+            "turnover": [{"date": "2024-01-03", "portfolio": "long_short", "value": 0.25}],
+            "coverage": [{"date": "2024-01-02", "asset_count": 300, "factor_count": 298, "coverage": 0.9933}],
+            "assumptions": {
+                "price_rule": "close_to_forward_close",
+                "adjustment": "unadjusted",
+                "execution": {"venues": ["primary"]},
+            },
+            "warnings": ["warning-1"],
+        }
+
+        schema = BacktestResultSchema.from_dict(payload)
+        payload["ic_series"][0]["value"] = 0.99
+        payload["turnover"][0]["value"] = 0.75
+        payload["assumptions"]["execution"]["venues"].append("future")
+        payload["warnings"].append("warning-2")
+
+        serialized = schema.to_dict()
+        self.assertEqual(serialized["ic_series"][0]["value"], 0.12)
+        self.assertEqual(serialized["turnover"][0]["value"], 0.25)
+        self.assertEqual(serialized["assumptions"]["execution"]["venues"], ["primary"])
+        self.assertEqual(serialized["warnings"], ["warning-1"])
+
+        serialized["ic_series"][0]["value"] = -0.99
+        serialized["turnover"][0]["value"] = 0.5
+        serialized["assumptions"]["execution"]["venues"].append("secondary")
+        serialized["warnings"].append("warning-3")
+
+        next_serialized = schema.to_dict()
+        self.assertEqual(next_serialized["ic_series"][0]["value"], 0.12)
+        self.assertEqual(next_serialized["turnover"][0]["value"], 0.25)
+        self.assertEqual(next_serialized["assumptions"]["execution"]["venues"], ["primary"])
+        self.assertEqual(next_serialized["warnings"], ["warning-1"])
+
+    def test_backtest_result_blocks_cyclic_containers_without_recreating_the_cycle(self):
+        from quant_research.schemas import BacktestResultSchema
+
+        execution_steps = []
+        execution_steps.append(execution_steps)
+        schema = BacktestResultSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "factor_name": "close_to_open_return",
+                "forward_return_horizons": [1],
+                "ic_series": [
+                    {"date": "2024-01-02", "horizon": 1, "value": 0.12, "sample_size": 300}
+                ],
+                "rank_ic_series": [
+                    {"date": "2024-01-02", "horizon": 1, "value": 0.10, "sample_size": 300}
+                ],
+                "summary_metrics": {"ic_mean_1d": 0.12},
+                "group_returns": [
+                    {"date": "2024-01-02", "horizon": 1, "group": 1, "return": -0.01, "asset_count": 60}
+                ],
+                "long_short_returns": [
+                    {"date": "2024-01-02", "horizon": 1, "return": 0.03, "long_group": 5, "short_group": 1}
+                ],
+                "turnover": [{"date": "2024-01-03", "portfolio": "long_short", "value": 1.5}],
+                "coverage": [
+                    {"date": "2024-01-02", "asset_count": 300, "factor_count": 298, "coverage": 0.9933}
+                ],
+                "assumptions": {
+                    "price_rule": "close_to_forward_close",
+                    "adjustment": "unadjusted",
+                    "execution_steps": execution_steps,
+                },
+                "warnings": [],
+            }
+        )
+
+        cycle_issues = [
+            issue
+            for issue in schema.validate().issues
+            if issue.field == "assumptions.execution_steps[0]"
+        ]
+        serialized = schema.to_dict()
+
+        self.assertEqual(len(cycle_issues), 1)
+        self.assertIn("cyclic", cycle_issues[0].message)
+        self.assertIsNot(
+            serialized["assumptions"]["execution_steps"][0],
+            serialized["assumptions"]["execution_steps"],
+        )
+
+        summary_metrics = {}
+        summary_metrics["self"] = summary_metrics
+        summary_cycle_schema = BacktestResultSchema.from_dict(
+            {
+                **serialized,
+                "summary_metrics": summary_metrics,
+                "assumptions": {
+                    "price_rule": "close_to_forward_close",
+                    "adjustment": "unadjusted",
+                },
+            }
+        )
+        summary_cycle_issues = [
+            issue
+            for issue in summary_cycle_schema.validate().issues
+            if issue.field == "summary_metrics.self" and "cyclic" in issue.message
+        ]
+        self.assertEqual(len(summary_cycle_issues), 1)
+
+    def test_backtest_result_blocks_non_json_nested_values_with_useful_paths(self):
+        from quant_research.schemas import BacktestResultSchema
+
+        schema = BacktestResultSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "factor_name": "close_to_open_return",
+                "forward_return_horizons": [1],
+                "ic_series": [
+                    {
+                        "date": "2024-01-02",
+                        "horizon": 1,
+                        "value": 0.12,
+                        "sample_size": 300,
+                        "metadata": {"source": object()},
+                    }
+                ],
+                "rank_ic_series": [
+                    {"date": "2024-01-02", "horizon": 1, "value": 0.10, "sample_size": 300}
+                ],
+                "summary_metrics": {"ic_mean_1d": 0.12},
+                "group_returns": [
+                    {"date": "2024-01-02", "horizon": 1, "group": 1, "return": -0.01, "asset_count": 60}
+                ],
+                "long_short_returns": [
+                    {"date": "2024-01-02", "horizon": 1, "return": 0.03, "long_group": 5, "short_group": 1}
+                ],
+                "turnover": [{"date": "2024-01-03", "portfolio": "long_short", "value": 1.5}],
+                "coverage": [
+                    {"date": "2024-01-02", "asset_count": 300, "factor_count": 298, "coverage": 0.9933}
+                ],
+                "assumptions": {
+                    "price_rule": "close_to_forward_close",
+                    "adjustment": "unadjusted",
+                    "execution": {1: "primary"},
+                },
+                "warnings": ["known limitation", math.inf],
+            }
+        )
+
+        fields = {issue.field for issue in schema.validate().issues}
+
+        self.assertTrue(
+            {
+                "ic_series[0].metadata.source",
+                "assumptions.execution[1]",
+                "warnings[1]",
+            }.issubset(fields)
+        )
 
     def test_report_manifest_links_research_artifacts(self):
         from quant_research.schemas import ReportManifestSchema
@@ -1290,6 +1528,102 @@ class SchemaContractTests(unittest.TestCase):
 
         self.assertTrue(result.has_blockers)
         self.assertIn("review.decision", {issue.field for issue in result.issues})
+
+    def test_factor_registry_blocks_non_json_values_with_useful_paths(self):
+        from quant_research.schemas import FactorRegistrySchema
+
+        schema = FactorRegistrySchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "factor_name": "close_to_open_return",
+                "factor_version": "v1",
+                "status": "candidate",
+                "definition": {"parameters": [5, object()]},
+                "dependencies": {"fields": {1: "open"}},
+                "quality_summary": {"coverage": math.nan},
+                "backtest_summary": {"ic_mean_1d": math.inf},
+                "stat_summary": {"ic_t_test_p_value": -math.inf},
+                "review": {
+                    "reviewer": "",
+                    "decision": "pending",
+                    "notes": "candidate requires human review",
+                    "evidence": object(),
+                },
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertTrue(
+            {
+                "definition.parameters[1]",
+                "dependencies.fields[1]",
+                "quality_summary.coverage",
+                "backtest_summary.ic_mean_1d",
+                "stat_summary.ic_t_test_p_value",
+                "review.evidence",
+            }.issubset(fields)
+        )
+
+    def test_factor_registry_blocks_cyclic_containers_without_recreating_the_cycle(self):
+        from quant_research.schemas import FactorRegistrySchema
+
+        parameters = {}
+        parameters["self"] = parameters
+        schema = FactorRegistrySchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "factor_name": "close_to_open_return",
+                "factor_version": "v1",
+                "status": "candidate",
+                "definition": {"parameters": parameters},
+                "dependencies": {"fields": ["open", "close"]},
+                "quality_summary": {"coverage": 0.99},
+                "backtest_summary": {"ic_mean_1d": 0.03},
+                "stat_summary": {"ic_t_test_p_value": 0.02},
+                "review": {"reviewer": "", "decision": "pending", "notes": "human review required"},
+            }
+        )
+
+        cycle_issues = [
+            issue
+            for issue in schema.validate().issues
+            if issue.field == "definition.parameters.self"
+        ]
+        serialized = schema.to_dict()
+
+        self.assertEqual(len(cycle_issues), 1)
+        self.assertIn("cyclic", cycle_issues[0].message)
+        self.assertIsNot(
+            serialized["definition"]["parameters"]["self"],
+            serialized["definition"]["parameters"],
+        )
+
+    def test_valid_factor_registry_payload_is_json_serializable(self):
+        from quant_research.schemas import FactorRegistrySchema
+
+        schema = FactorRegistrySchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "factor_name": "close_to_open_return",
+                "factor_version": "v1",
+                "status": "candidate",
+                "definition": {"parameters": {"window": 5, "winsorize": None}},
+                "dependencies": {"fields": ["open", "close"], "point_in_time": True},
+                "quality_summary": {"coverage": 0.99},
+                "backtest_summary": {"ic_mean_1d": 0.03},
+                "stat_summary": {"ic_t_test_p_value": 0.02},
+                "review": {"reviewer": "", "decision": "pending", "notes": "human review required"},
+            }
+        )
+
+        self.assertTrue(schema.validate().passed)
+        self.assertIsInstance(json.dumps(schema.to_dict()), str)
 
 
 if __name__ == "__main__":
