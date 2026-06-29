@@ -38,7 +38,7 @@ Test baseline before downstream schema work:
 Current test baseline after Stage 1:
 
 ```text
-192 passed, 50 subtests passed
+199 passed, 50 subtests passed
 ```
 
 ## Current Boundary
