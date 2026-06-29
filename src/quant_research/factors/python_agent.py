@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import json
+from pathlib import Path
 
 from quant_research.factors.contracts import FactorExecutionContext, FactorInputBundle, RESERVED_LEAKAGE_FIELDS
 from quant_research.factors.loader import FactorFunctionLoader
@@ -13,7 +14,7 @@ class PythonFactorAgent(BaseAgent):
     name = "factor"
 
     def __init__(self, input_bundle: FactorInputBundle | None = None, loader: FactorFunctionLoader | None = None) -> None:
-        self.input_bundle = input_bundle or FactorInputBundle()
+        self.input_bundle = input_bundle
         self.loader = loader or FactorFunctionLoader()
 
     def run(self, context: AgentContext) -> AgentResult:
@@ -34,7 +35,11 @@ class PythonFactorAgent(BaseAgent):
         if load_result.has_blockers or load_result.callable is None:
             return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=load_result.issues)
 
-        leakage_issue = self._reserved_field_issue()
+        resolved_bundle, input_issue = self._resolve_input_bundle(context)
+        if input_issue is not None:
+            return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=(input_issue,))
+
+        leakage_issue = self._reserved_field_issue(resolved_bundle)
         if leakage_issue is not None:
             return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=(leakage_issue,))
 
@@ -48,7 +53,7 @@ class PythonFactorAgent(BaseAgent):
 
         try:
             output_rows = load_result.callable(
-                rows=self.input_bundle.rows_as_dicts(),
+                rows=resolved_bundle.rows_as_dicts(),
                 parameters=dict(raw_parameters),
                 context=execution_context,
             )
@@ -105,8 +110,42 @@ class PythonFactorAgent(BaseAgent):
 
         return AgentResult(stage=self.name, status=AgentStatus.PASSED, artifacts={"factor_values": artifact})
 
-    def _reserved_field_issue(self) -> ValidationIssue | None:
-        for row_index, row in enumerate(self.input_bundle.rows):
+    def _resolve_input_bundle(self, context: AgentContext) -> tuple[FactorInputBundle, ValidationIssue | None]:
+        if self.input_bundle is not None:
+            return self.input_bundle, None
+
+        artifact_paths = context.metadata.get("artifact_paths", {})
+        factor_input_path = artifact_paths.get("factor_input") if isinstance(artifact_paths, Mapping) else None
+        if not isinstance(factor_input_path, str) or not factor_input_path:
+            return FactorInputBundle(), _blocker(
+                "factor.input",
+                "missing factor_input artifact path in context.metadata['artifact_paths']",
+            )
+
+        try:
+            payload = json.loads(Path(factor_input_path).read_text())
+        except Exception as error:
+            return FactorInputBundle(), _blocker(
+                "factor.input",
+                f"failed to read factor_input artifact: {error.__class__.__name__}: {error}",
+            )
+
+        if not isinstance(payload, dict):
+            return FactorInputBundle(), _blocker(
+                "factor.input",
+                f"factor_input artifact payload must be a JSON object, got {type(payload).__name__}",
+            )
+
+        try:
+            return FactorInputBundle.from_dict(payload), None
+        except Exception as error:
+            return FactorInputBundle(), _blocker(
+                "factor.input",
+                f"failed to parse factor_input artifact: {error.__class__.__name__}: {error}",
+            )
+
+    def _reserved_field_issue(self, input_bundle: FactorInputBundle) -> ValidationIssue | None:
+        for row_index, row in enumerate(input_bundle.rows):
             for field_name in sorted(RESERVED_LEAKAGE_FIELDS.intersection(row.keys())):
                 return _blocker(
                     f"factor.input.{field_name}",

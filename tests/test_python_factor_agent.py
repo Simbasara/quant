@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -103,7 +104,7 @@ def test_bad_shape_fixture_returns_invalid_shape():
     assert bad_shape_factor(rows=sample_rows(), parameters={}, context=factor_context()) == {"invalid": "shape"}
 
 
-def agent_context(tmpdir, function="close_to_open_return", parameters=_DEFAULT_PARAMETERS):
+def agent_context(tmpdir, function="close_to_open_return", parameters=_DEFAULT_PARAMETERS, metadata=None):
     config = valid_config()
     factor_config = {
         "module": "tests.fixtures.sample_factors",
@@ -119,7 +120,13 @@ def agent_context(tmpdir, function="close_to_open_return", parameters=_DEFAULT_P
             "factor": factor_config,
         }
     )
-    return AgentContext(research_id="research-001", config=config, artifact_root=Path(tmpdir))
+    return AgentContext(research_id="research-001", config=config, artifact_root=Path(tmpdir), metadata=metadata or {})
+
+
+def write_factor_input_artifact(tmpdir, payload):
+    path = Path(tmpdir) / "factor_input.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
 
 
 def test_python_factor_agent_emits_valid_factor_value_schema():
@@ -131,6 +138,87 @@ def test_python_factor_agent_emits_valid_factor_value_schema():
     assert isinstance(artifact, FactorValueSchema)
     assert artifact.validate().passed
     assert [row.factor_value for row in artifact.rows] == [0.1, -0.05]
+
+
+def test_python_factor_agent_loads_factor_input_artifact_when_bundle_is_omitted():
+    with TemporaryDirectory() as tmpdir:
+        artifact_path = write_factor_input_artifact(
+            tmpdir,
+            FactorInputBundle(rows=sample_rows(), source="data-agent", research_id="research-001").to_dict(),
+        )
+        result = PythonFactorAgent().run(
+            agent_context(tmpdir, metadata={"artifact_paths": {"factor_input": str(artifact_path)}})
+        )
+
+    artifact = result.artifacts["factor_values"]
+    assert result.status == AgentStatus.PASSED
+    assert [row.factor_value for row in artifact.rows] == [0.1, -0.05]
+
+
+def test_python_factor_agent_blocks_missing_factor_input_artifact_path_when_bundle_is_omitted():
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent().run(agent_context(tmpdir))
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].severity == Severity.BLOCKER
+    assert result.issues[0].field == "factor.input"
+    assert "missing factor_input artifact" in result.issues[0].message
+
+
+@pytest.mark.parametrize("factor_input_path", [123, ""])
+def test_python_factor_agent_blocks_invalid_factor_input_artifact_path_when_bundle_is_omitted(factor_input_path):
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent().run(
+            agent_context(tmpdir, metadata={"artifact_paths": {"factor_input": factor_input_path}})
+        )
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].severity == Severity.BLOCKER
+    assert result.issues[0].field == "factor.input"
+    assert "missing factor_input artifact" in result.issues[0].message
+
+
+def test_python_factor_agent_blocks_missing_factor_input_artifact_file_when_bundle_is_omitted():
+    with TemporaryDirectory() as tmpdir:
+        missing_path = Path(tmpdir) / "missing-factor-input.json"
+        result = PythonFactorAgent().run(
+            agent_context(tmpdir, metadata={"artifact_paths": {"factor_input": str(missing_path)}})
+        )
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].severity == Severity.BLOCKER
+    assert result.issues[0].field == "factor.input"
+    assert "No such file" in result.issues[0].message or "not found" in result.issues[0].message
+
+
+def test_python_factor_agent_blocks_malformed_factor_input_artifact_json_when_bundle_is_omitted():
+    with TemporaryDirectory() as tmpdir:
+        artifact_path = Path(tmpdir) / "factor_input.json"
+        artifact_path.write_text("{malformed", encoding="utf-8")
+        result = PythonFactorAgent().run(
+            agent_context(tmpdir, metadata={"artifact_paths": {"factor_input": str(artifact_path)}})
+        )
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].severity == Severity.BLOCKER
+    assert result.issues[0].field == "factor.input"
+    assert "JSON" in result.issues[0].message or "Expecting" in result.issues[0].message
+
+
+def test_python_factor_agent_blocks_reserved_leakage_fields_from_factor_input_artifact():
+    rows = [
+        {"date": "2024-01-02", "asset_id": "000001.SZ", "open": 10.0, "close": 11.0, "forward_return": 0.2}
+    ]
+
+    with TemporaryDirectory() as tmpdir:
+        artifact_path = write_factor_input_artifact(tmpdir, FactorInputBundle(rows=rows).to_dict())
+        result = PythonFactorAgent().run(
+            agent_context(tmpdir, metadata={"artifact_paths": {"factor_input": str(artifact_path)}})
+        )
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].severity == Severity.BLOCKER
+    assert result.issues[0].field == "factor.input.forward_return"
 
 
 def test_python_factor_agent_allows_omitted_parameters():
