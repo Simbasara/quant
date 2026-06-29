@@ -45,25 +45,32 @@ class PostgresDataAgent(BaseAgent):
 
         try:
             connection = self.connection_factory(database_url)
+            blocked_result = None
             try:
                 resolver = PostgresUniverseResolver(connection)
                 resolution = resolver.resolve(context.config.universe, str(context.config.end_date))
                 if resolution.has_blockers:
-                    return AgentResult(
+                    blocked_result = AgentResult(
                         stage=self.name,
                         status=AgentStatus.BLOCKED,
                         issues=resolution.issues,
                     )
-
-                rows = PostgresDailyBarReader(connection).fetch_daily_bars(
-                    resolution.asset_ids,
-                    str(context.config.start_date),
-                    str(context.config.end_date),
-                )
-            finally:
-                close = getattr(connection, "close", None)
-                if callable(close):
-                    close()
+                else:
+                    rows = PostgresDailyBarReader(connection).fetch_daily_bars(
+                        resolution.asset_ids,
+                        str(context.config.start_date),
+                        str(context.config.end_date),
+                    )
+            except Exception as exc:
+                close_error = _close_connection(connection)
+                if close_error is not None:
+                    raise _with_close_context(exc, close_error) from exc
+                raise
+            close_error = _close_connection(connection)
+            if close_error is not None:
+                raise close_error
+            if blocked_result is not None:
+                return blocked_result
         except ValueError as exc:
             return _error_result(AgentStatus.BLOCKED, "data.postgres", exc)
         except Exception as exc:
@@ -168,6 +175,24 @@ def _error_result(status: AgentStatus, field: str, exc: Exception) -> AgentResul
             ),
         ),
     )
+
+
+def _close_connection(connection: Any) -> Exception | None:
+    close = getattr(connection, "close", None)
+    if not callable(close):
+        return None
+    try:
+        close()
+    except Exception as exc:
+        return exc
+    return None
+
+
+def _with_close_context(primary: Exception, close_error: Exception) -> Exception:
+    message = f"{primary} (connection close failed: {close_error})"
+    if isinstance(primary, ValueError):
+        return ValueError(message)
+    return RuntimeError(message)
 
 
 def _quality_warning_issues(checks: list[DataQualityCheck]) -> tuple[ValidationIssue, ...]:

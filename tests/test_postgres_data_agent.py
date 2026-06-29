@@ -36,6 +36,15 @@ class LifecycleRecordingConnection(FakeConnection):
         self.closed += 1
 
 
+class QueryAndCloseFailingConnection(FakeConnection):
+    def cursor(self, *args, **kwargs):
+        del args, kwargs
+        raise RuntimeError("query failed")
+
+    def close(self):
+        raise RuntimeError("close failed")
+
+
 def test_missing_database_url_blocks_and_does_not_call_factory(monkeypatch):
     monkeypatch.delenv("QUANT_DATABASE_URL", raising=False)
     calls = []
@@ -118,6 +127,23 @@ def test_connection_lifecycle_does_not_use_context_manager_or_commit_and_closes(
     assert connection.closed == 1
 
 
+def test_query_failure_is_preserved_when_close_also_fails():
+    config = valid_config().from_dict(
+        {**valid_config().to_dict(), "universe": {"type": "asset", "value": "000001.SZ"}}
+    )
+    connection = QueryAndCloseFailingConnection()
+
+    result = PostgresDataAgent(
+        "postgresql://test/db",
+        connection_factory=FakeConnectionFactory(connection),
+    ).run(make_context(config))
+
+    assert result.status in {AgentStatus.BLOCKED, AgentStatus.FAILED}
+    assert result.issues[0].field == "data.postgres"
+    assert "query failed" in result.issues[0].message
+    assert "close failed" in result.issues[0].message
+
+
 def test_index_universe_happy_path_preserves_warning_in_issues_and_quality_checks():
     index_rows = [{"con_code": "000001.SZ"}, {"con_code": "000002.SZ"}]
     daily_rows = [
@@ -166,7 +192,7 @@ def test_low_coverage_quality_warning_is_returned_as_agent_issue():
 
 
 def test_empty_index_universe_blocks_without_daily_reader():
-    connection = FakeConnection(result_queue=[[]])
+    connection = LifecycleRecordingConnection(result_queue=[[]])
 
     result = PostgresDataAgent(
         "postgresql://test/db",
@@ -178,6 +204,7 @@ def test_empty_index_universe_blocks_without_daily_reader():
     assert "FROM dim_index_weight" in connection.executed[0][0]
     assert result.issues[0].field == "universe.value"
     assert result.issues[0].severity == Severity.BLOCKER
+    assert connection.closed == 1
 
 
 def test_empty_daily_rows_block_with_data_quality_issue():
