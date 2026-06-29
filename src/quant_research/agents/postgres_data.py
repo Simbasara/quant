@@ -44,7 +44,8 @@ class PostgresDataAgent(BaseAgent):
             )
 
         try:
-            with self.connection_factory(database_url) as connection:
+            connection = self.connection_factory(database_url)
+            try:
                 resolver = PostgresUniverseResolver(connection)
                 resolution = resolver.resolve(context.config.universe, str(context.config.end_date))
                 if resolution.has_blockers:
@@ -59,6 +60,10 @@ class PostgresDataAgent(BaseAgent):
                     str(context.config.start_date),
                     str(context.config.end_date),
                 )
+            finally:
+                close = getattr(connection, "close", None)
+                if callable(close):
+                    close()
         except ValueError as exc:
             return _error_result(AgentStatus.BLOCKED, "data.postgres", exc)
         except Exception as exc:
@@ -123,7 +128,10 @@ class PostgresDataAgent(BaseAgent):
             stage=self.name,
             status=AgentStatus.PASSED,
             artifacts={"data_quality": quality, "factor_input": bundle.to_dict()},
-            issues=tuple(issue for issue in resolution.issues if issue.severity != Severity.BLOCKER),
+            issues=(
+                tuple(issue for issue in resolution.issues if issue.severity != Severity.BLOCKER)
+                + _quality_warning_issues(quality.checks)
+            ),
         )
 
 
@@ -159,4 +167,16 @@ def _error_result(status: AgentStatus, field: str, exc: Exception) -> AgentResul
                 message=str(exc),
             ),
         ),
+    )
+
+
+def _quality_warning_issues(checks: list[DataQualityCheck]) -> tuple[ValidationIssue, ...]:
+    return tuple(
+        ValidationIssue(
+            field=f"data_quality.{check.check_name}",
+            severity=Severity.WARNING,
+            message=str(check.evidence),
+        )
+        for check in checks
+        if check.severity == Severity.WARNING.value
     )

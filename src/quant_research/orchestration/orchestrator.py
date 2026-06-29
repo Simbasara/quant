@@ -77,6 +77,8 @@ class ResearchOrchestrator:
                     state = state.mark_blocked(stage, schema_blocker.field, schema_blocker.message)
                     return self._write_run_state(storage_research_id, state)
 
+                state = self._write_result_artifacts(storage_research_id, state, result)
+
                 lookahead_blocker = self._lookahead_blocker(result)
                 if lookahead_blocker is not None:
                     state = state.mark_blocked(stage, lookahead_blocker.field, lookahead_blocker.message)
@@ -87,7 +89,6 @@ class ResearchOrchestrator:
                     state = state.mark_blocked(stage, blocker.field, blocker.message)
                     return self._write_run_state(storage_research_id, state)
 
-                state = self._write_result_artifacts(storage_research_id, state, result)
                 state = state.mark_stage_completed(stage)
 
             state = state.mark_completed()

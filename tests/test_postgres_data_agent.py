@@ -17,6 +17,25 @@ def make_context(config=None):
     )
 
 
+class LifecycleRecordingConnection(FakeConnection):
+    def __init__(self, result_queue=None):
+        super().__init__(result_queue)
+        self.entered = 0
+        self.exited = 0
+        self.closed = 0
+
+    def __enter__(self):
+        self.entered += 1
+        return super().__enter__()
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.exited += 1
+        return super().__exit__(exc_type, exc_value, traceback)
+
+    def close(self):
+        self.closed += 1
+
+
 def test_missing_database_url_blocks_and_does_not_call_factory(monkeypatch):
     monkeypatch.delenv("QUANT_DATABASE_URL", raising=False)
     calls = []
@@ -81,6 +100,24 @@ def test_asset_universe_happy_path_reads_daily_rows_and_returns_factor_input():
     assert factor_input["field_availability"]["date"] == "as_of_date"
 
 
+def test_connection_lifecycle_does_not_use_context_manager_or_commit_and_closes():
+    config = valid_config().from_dict(
+        {**valid_config().to_dict(), "universe": {"type": "asset", "value": "000001.SZ"}}
+    )
+    connection = LifecycleRecordingConnection(result_queue=[[make_daily_row()]])
+
+    result = PostgresDataAgent(
+        "postgresql://test/db",
+        connection_factory=FakeConnectionFactory(connection),
+    ).run(make_context(config))
+
+    assert result.status == AgentStatus.PASSED
+    assert connection.entered == 0
+    assert connection.exited == 0
+    assert connection.commits == 0
+    assert connection.closed == 1
+
+
 def test_index_universe_happy_path_preserves_warning_in_issues_and_quality_checks():
     index_rows = [{"con_code": "000001.SZ"}, {"con_code": "000002.SZ"}]
     daily_rows = [
@@ -99,8 +136,9 @@ def test_index_universe_happy_path_preserves_warning_in_issues_and_quality_check
     assert "FROM dim_index_weight" in connection.executed[0][0]
     assert "FROM fact_stock_daily" in connection.executed[1][0]
 
-    assert [issue.field for issue in result.issues] == ["universe.index_membership"]
-    assert result.issues[0].severity == Severity.WARNING
+    warning_fields = {issue.field for issue in result.issues if issue.severity == Severity.WARNING}
+    assert "universe.index_membership" in warning_fields
+    assert "data_quality.universe_index_membership" in warning_fields
 
     quality = result.artifacts["data_quality"]
     warning_checks = [check for check in quality.checks if check.check_name == "universe_index_membership"]
@@ -109,6 +147,22 @@ def test_index_universe_happy_path_preserves_warning_in_issues_and_quality_check
     assert warning_checks[0].passed is True
     assert warning_checks[0].affected_assets == ["000001.SZ", "000002.SZ"]
     assert warning_checks[0].recommendation
+
+
+def test_low_coverage_quality_warning_is_returned_as_agent_issue():
+    index_rows = [{"con_code": "000001.SZ"}, {"con_code": "000002.SZ"}]
+    daily_rows = [make_daily_row(ts_code="000001.SZ")]
+    connection = FakeConnection(result_queue=[index_rows, daily_rows])
+
+    result = PostgresDataAgent(
+        "postgresql://test/db",
+        connection_factory=FakeConnectionFactory(connection),
+    ).run(make_context())
+
+    assert result.status == AgentStatus.PASSED
+    warning_fields = {issue.field for issue in result.issues if issue.severity == Severity.WARNING}
+    assert "universe.index_membership" in warning_fields
+    assert "data_quality.daily_coverage" in warning_fields
 
 
 def test_empty_index_universe_blocks_without_daily_reader():

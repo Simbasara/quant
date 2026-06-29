@@ -152,6 +152,53 @@ def test_schema_invalid_artifact_is_not_written():
         assert not (Path(tmpdir) / "research-001" / "data_quality.json").exists()
 
 
+def test_blocked_agent_valid_artifact_is_written_for_audit():
+    class BlockingDataAgent(BaseAgent):
+        name = "data"
+
+        def run(self, context):
+            artifact = DataQualitySchema.from_dict(
+                {
+                    "schema_version": "1.0",
+                    "research_id": context.research_id,
+                    "checks": [
+                        {
+                            "check_name": "daily_rows_present",
+                            "severity": "blocker",
+                            "passed": False,
+                            "affected_dates": [],
+                            "affected_assets": ["000001.SZ"],
+                            "evidence": "row_count=0",
+                            "recommendation": "load daily bars before research",
+                        }
+                    ],
+                }
+            )
+            return AgentResult(
+                stage=self.name,
+                status=AgentStatus.BLOCKED,
+                artifacts={"data_quality": artifact},
+                issues=[
+                    ValidationIssue(
+                        field="data_quality.daily_rows_present",
+                        severity=Severity.BLOCKER,
+                        message="row_count=0",
+                    )
+                ],
+            )
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(tmpdir, data_agent=BlockingDataAgent()).run(valid_config())
+
+        assert result.status == RunStatus.BLOCKED
+        assert result.blocked_stage == "data"
+        assert "factor" not in result.completed_stages
+        assert "data_quality" in result.artifact_paths
+        data_quality = json.loads(Path(result.artifact_paths["data_quality"]).read_text())
+        assert data_quality["checks"][0]["check_name"] == "daily_rows_present"
+        assert data_quality["checks"][0]["passed"] is False
+
+
 def test_non_blocking_agent_issues_are_persisted_without_stopping_run():
     class WarningDataAgent(BaseAgent):
         name = "data"
