@@ -63,6 +63,41 @@ class PostgresDataQualityBuilderTests(unittest.TestCase):
         self.assertEqual(evidence["date_count"], 1)
         self.assertEqual(evidence["coverage"], 0.5)
 
+    def test_incomplete_requested_date_range_warns_even_with_full_observed_coverage(self):
+        schema = build_daily_data_quality(
+            "research-001",
+            [
+                {
+                    "date": "2024-06-24",
+                    "asset_id": "000001.SZ",
+                    "open": 1,
+                    "high": 2,
+                    "low": 1,
+                    "close": 2,
+                    "pre_close": 1,
+                    "vol": 100,
+                    "amount": 200,
+                }
+            ],
+            ["000001.SZ"],
+            "2024-01-01",
+            "2024-12-31",
+        )
+
+        coverage = check_by_name(schema, "daily_coverage")
+        evidence = json.loads(coverage.evidence)
+
+        self.assertTrue(coverage.passed)
+        self.assertEqual(coverage.severity, "warning")
+        self.assertEqual(evidence["row_count"], 1)
+        self.assertEqual(evidence["asset_count"], 1)
+        self.assertEqual(evidence["date_count"], 1)
+        self.assertEqual(evidence["coverage"], 1.0)
+        self.assertEqual(evidence["requested_start"], "2024-01-01")
+        self.assertEqual(evidence["requested_end"], "2024-12-31")
+        self.assertEqual(evidence["actual_start"], "2024-06-24")
+        self.assertEqual(evidence["actual_end"], "2024-06-24")
+
     def test_missing_required_fields_blocks_and_lists_missing_fields(self):
         schema = build_daily_data_quality(
             "research-001",

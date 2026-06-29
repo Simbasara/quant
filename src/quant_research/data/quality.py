@@ -35,7 +35,7 @@ def build_daily_data_quality(
         _daily_rows_present_check(rows_list, asset_id_list, start_date, end_date),
         _daily_required_fields_check(rows_list),
         _daily_duplicate_rows_check(rows_list),
-        _daily_coverage_check(rows_list, asset_id_list),
+        _daily_coverage_check(rows_list, asset_id_list, start_date, end_date),
     ]
 
     if extra_checks:
@@ -143,6 +143,8 @@ def _daily_duplicate_rows_check(rows: list[Mapping[str, Any]]) -> dict[str, obje
 def _daily_coverage_check(
     rows: list[Mapping[str, Any]],
     asset_ids: list[str],
+    start_date: str,
+    end_date: str,
 ) -> dict[str, object]:
     observed_dates = sorted(
         str(row["date"])
@@ -152,11 +154,17 @@ def _daily_coverage_check(
     unique_observed_dates = sorted(set(observed_dates))
     denominator = max(len(asset_ids) * max(len(unique_observed_dates), 1), 1)
     coverage = len(rows) / denominator
+    actual_start = unique_observed_dates[0] if unique_observed_dates else ""
+    actual_end = unique_observed_dates[-1] if unique_observed_dates else ""
+    incomplete_requested_range = bool(rows) and (
+        actual_start > start_date or actual_end < end_date
+    )
+    low_coverage = bool(rows) and coverage < 0.8
 
     return {
         "check_name": "daily_coverage",
         "severity": Severity.WARNING.value
-        if rows and coverage < 0.8
+        if low_coverage or incomplete_requested_range
         else Severity.INFO.value,
         "passed": True,
         "affected_dates": unique_observed_dates,
@@ -167,8 +175,10 @@ def _daily_coverage_check(
                 "asset_count": len(asset_ids),
                 "date_count": len(unique_observed_dates),
                 "coverage": coverage,
-                "actual_start": unique_observed_dates[0] if unique_observed_dates else "",
-                "actual_end": unique_observed_dates[-1] if unique_observed_dates else "",
+                "requested_start": start_date,
+                "requested_end": end_date,
+                "actual_start": actual_start,
+                "actual_end": actual_end,
             }
         ),
         "recommendation": "Review low coverage against the intended universe and trading calendar before relying on results.",
