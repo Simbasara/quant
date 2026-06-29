@@ -7,7 +7,13 @@ from tempfile import TemporaryDirectory
 from quant_research.agents import AuditAgent, PostgresDataAgent
 from quant_research.factors import PythonFactorAgent
 from quant_research.orchestration import AgentResult, AgentStatus, BaseAgent, ResearchOrchestrator, RunStatus
-from quant_research.schemas import DataQualitySchema, ResearchConfigSchema, Severity, ValidationIssue
+from quant_research.schemas import (
+    BacktestResultSchema,
+    DataQualitySchema,
+    ResearchConfigSchema,
+    Severity,
+    ValidationIssue,
+)
 from tests.fixtures.fake_postgres import FakeConnection, FakeConnectionFactory
 
 
@@ -153,6 +159,43 @@ def test_schema_invalid_artifact_is_not_written():
         assert "factor" not in result.completed_stages
         assert "data_quality" not in result.artifact_paths
         assert not (Path(tmpdir) / "research-001" / "data_quality.json").exists()
+
+
+def test_orchestrator_blocks_invalid_downstream_schema_before_artifact_write():
+    class BadBacktestAgent(BaseAgent):
+        name = "backtest"
+
+        def run(self, context):
+            artifact = BacktestResultSchema.from_dict(
+                {
+                    "schema_version": "1.0",
+                    "research_id": context.research_id,
+                    "factor_name": "",
+                    "forward_return_horizons": [],
+                    "ic_series": [],
+                    "rank_ic_series": [],
+                    "summary_metrics": {},
+                    "group_returns": [],
+                    "long_short_returns": [],
+                    "turnover": [],
+                    "coverage": [],
+                    "assumptions": {},
+                    "warnings": [],
+                }
+            )
+            return AgentResult(
+                stage=self.name,
+                status=AgentStatus.PASSED,
+                artifacts={"backtest_result": artifact},
+            )
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(tmpdir, backtest_agent=BadBacktestAgent()).run(valid_config())
+
+        assert result.status == RunStatus.BLOCKED
+        assert result.blocked_stage == "backtest"
+        assert "backtest_result" not in result.artifact_paths
+        assert not (Path(tmpdir) / "research-001" / "backtest_result.json").exists()
 
 
 def test_blocked_agent_valid_artifact_is_written_for_audit():
