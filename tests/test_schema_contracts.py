@@ -692,6 +692,112 @@ class SchemaContractTests(unittest.TestCase):
 
         self.assertIn("rows[0].metadata", {issue.field for issue in schema.validate().issues})
 
+    def test_backtest_result_round_trips_and_validates(self):
+        from quant_research.schemas import BacktestResultSchema
+
+        payload = {
+            "schema_version": "1.0",
+            "research_id": "research-001",
+            "factor_name": "close_to_open_return",
+            "forward_return_horizons": [1, 5, 20],
+            "ic_series": [
+                {"date": "2024-01-02", "horizon": 1, "value": 0.12, "sample_size": 300}
+            ],
+            "rank_ic_series": [
+                {"date": "2024-01-02", "horizon": 1, "value": 0.10, "sample_size": 300}
+            ],
+            "summary_metrics": {"ic_mean_1d": 0.12, "rank_ic_mean_1d": 0.10, "icir_1d": 1.5},
+            "group_returns": [
+                {"date": "2024-01-02", "horizon": 1, "group": 1, "return": -0.01, "asset_count": 60},
+                {"date": "2024-01-02", "horizon": 1, "group": 5, "return": 0.02, "asset_count": 60},
+            ],
+            "long_short_returns": [
+                {"date": "2024-01-02", "horizon": 1, "return": 0.03, "long_group": 5, "short_group": 1}
+            ],
+            "turnover": [{"date": "2024-01-03", "portfolio": "long_short", "value": 0.25}],
+            "coverage": [{"date": "2024-01-02", "asset_count": 300, "factor_count": 298, "coverage": 0.9933}],
+            "assumptions": {"price_rule": "close_to_forward_close", "adjustment": "unadjusted"},
+            "warnings": ["uses current HS300 membership at or before end_date"],
+        }
+
+        schema = BacktestResultSchema.from_dict(payload)
+        result = schema.validate()
+
+        self.assertTrue(result.passed)
+        self.assertEqual(schema.to_dict(), payload)
+
+    def test_backtest_result_blocks_missing_required_content(self):
+        from quant_research.schemas import BacktestResultSchema
+
+        schema = BacktestResultSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "factor_name": "",
+                "forward_return_horizons": [],
+                "ic_series": [],
+                "rank_ic_series": "bad",
+                "summary_metrics": [],
+                "group_returns": [],
+                "long_short_returns": [],
+                "turnover": "bad",
+                "coverage": [],
+                "assumptions": {},
+                "warnings": "bad",
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("factor_name", fields)
+        self.assertIn("forward_return_horizons", fields)
+        self.assertIn("ic_series", fields)
+        self.assertIn("rank_ic_series", fields)
+        self.assertIn("summary_metrics", fields)
+        self.assertIn("group_returns", fields)
+        self.assertIn("long_short_returns", fields)
+        self.assertIn("turnover", fields)
+        self.assertIn("coverage", fields)
+        self.assertIn("assumptions.price_rule", fields)
+        self.assertIn("warnings", fields)
+
+    def test_backtest_result_blocks_malformed_turnover_rows(self):
+        from quant_research.schemas import BacktestResultSchema
+
+        schema = BacktestResultSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "factor_name": "close_to_open_return",
+                "forward_return_horizons": [1],
+                "ic_series": [
+                    {"date": "2024-01-02", "horizon": 1, "value": 0.12, "sample_size": 300}
+                ],
+                "rank_ic_series": [
+                    {"date": "2024-01-02", "horizon": 1, "value": 0.10, "sample_size": 300}
+                ],
+                "summary_metrics": {"ic_mean_1d": 0.12},
+                "group_returns": [
+                    {"date": "2024-01-02", "horizon": 1, "group": 1, "return": -0.01, "asset_count": 60}
+                ],
+                "long_short_returns": [
+                    {"date": "2024-01-02", "horizon": 1, "return": 0.03, "long_group": 5, "short_group": 1}
+                ],
+                "turnover": [{"date": "not-a-date", "portfolio": "", "value": "bad"}],
+                "coverage": [{"date": "2024-01-02", "asset_count": 300, "factor_count": 298, "coverage": 0.9933}],
+                "assumptions": {"price_rule": "close_to_forward_close", "adjustment": "unadjusted"},
+                "warnings": [],
+            }
+        )
+
+        fields = {issue.field for issue in schema.validate().issues}
+
+        self.assertIn("turnover[0].date", fields)
+        self.assertIn("turnover[0].portfolio", fields)
+        self.assertIn("turnover[0].value", fields)
+
     def test_report_manifest_links_research_artifacts(self):
         from quant_research.schemas import ReportManifestSchema
 
