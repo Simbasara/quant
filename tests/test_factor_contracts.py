@@ -1,5 +1,7 @@
 from dataclasses import FrozenInstanceError
 
+import pytest
+
 from quant_research.factors import FactorExecutionContext, FactorInputBundle, RESERVED_LEAKAGE_FIELDS
 
 
@@ -74,13 +76,32 @@ def test_factor_input_bundle_serializes_and_round_trips_with_copied_payload():
 
 
 def test_factor_input_bundle_accepts_research_id_and_metadata():
+    source_metadata = {"dataset": "daily"}
     bundle = FactorInputBundle(
         research_id="research-001",
-        metadata={"dataset": "daily"},
+        metadata=source_metadata,
     )
+    source_metadata["dataset"] = "changed"
 
     assert bundle.research_id == "research-001"
     assert dict(bundle.metadata) == {"dataset": "daily"}
+
+
+def test_factor_input_bundle_is_frozen_with_immutable_mappings():
+    bundle = FactorInputBundle(
+        rows=[{"asset_id": "000001.SZ", "close": 11.0}],
+        field_availability={"close": "2024-01-02"},
+        metadata={"dataset": "daily"},
+    )
+
+    with pytest.raises(FrozenInstanceError):
+        bundle.research_id = "changed"
+    with pytest.raises(TypeError):
+        bundle.rows[0]["close"] = 99.0
+    with pytest.raises(TypeError):
+        bundle.field_availability["close"] = "2099-01-01"
+    with pytest.raises(TypeError):
+        bundle.metadata["dataset"] = "changed"
 
 
 def test_factor_input_bundle_from_dict_uses_safe_defaults_for_invalid_fields():
