@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from quant_research.schemas.common import ValidationIssue, ValidationResult, blocker
+from quant_research.schemas.data_quality import _payload_or_empty, _require_non_empty_string
+
+
+ALLOWED_FACTOR_STATUSES = {"draft", "candidate", "rejected", "deprecated"}
+ALLOWED_REVIEW_DECISIONS = {"pending", "rejected", "deprecated"}
+
+
+def _copy_json_like(value: object) -> object:
+    if isinstance(value, dict):
+        return {key: _copy_json_like(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_copy_json_like(item) for item in value]
+    return value
+
+
+def _mapping_value(value: object, key: str) -> object:
+    return value.get(key) if isinstance(value, dict) else None
+
+
+def _require_non_empty_dict(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
+    if not isinstance(value, dict) or not value:
+        issues.append(blocker(field_name, f"{field_name} must be a non-empty dict"))
+
+
+def _validate_status(value: object, issues: list[ValidationIssue]) -> None:
+    if not isinstance(value, str) or value not in ALLOWED_FACTOR_STATUSES:
+        allowed = ", ".join(sorted(ALLOWED_FACTOR_STATUSES))
+        issues.append(blocker("status", f"status must be one of {allowed}"))
+
+
+def _validate_review(value: object, issues: list[ValidationIssue]) -> None:
+    if not isinstance(value, dict):
+        issues.append(blocker("review", "review must be a dict"))
+        value = {}
+
+    decision = _mapping_value(value, "decision")
+    _require_non_empty_string("review.decision", decision, issues)
+    if isinstance(decision, str) and decision != "" and decision not in ALLOWED_REVIEW_DECISIONS:
+        allowed = ", ".join(sorted(ALLOWED_REVIEW_DECISIONS))
+        issues.append(blocker("review.decision", f"review.decision must be one of {allowed}"))
+    _require_non_empty_string("review.notes", _mapping_value(value, "notes"), issues)
+
+
+@dataclass(frozen=True)
+class FactorRegistrySchema:
+    schema_version: object
+    research_id: object
+    factor_name: object
+    factor_version: object
+    status: object = ""
+    definition: object = field(default_factory=dict)
+    dependencies: object = field(default_factory=dict)
+    quality_summary: object = field(default_factory=dict)
+    backtest_summary: object = field(default_factory=dict)
+    stat_summary: object = field(default_factory=dict)
+    review: object = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, payload: object) -> "FactorRegistrySchema":
+        payload = _payload_or_empty(payload)
+        return cls(
+            schema_version=payload.get("schema_version", ""),
+            research_id=payload.get("research_id", ""),
+            factor_name=payload.get("factor_name", ""),
+            factor_version=payload.get("factor_version", ""),
+            status=payload.get("status", ""),
+            definition=_copy_json_like(payload.get("definition", {})),
+            dependencies=_copy_json_like(payload.get("dependencies", {})),
+            quality_summary=_copy_json_like(payload.get("quality_summary", {})),
+            backtest_summary=_copy_json_like(payload.get("backtest_summary", {})),
+            stat_summary=_copy_json_like(payload.get("stat_summary", {})),
+            review=_copy_json_like(payload.get("review", {})),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "research_id": self.research_id,
+            "factor_name": self.factor_name,
+            "factor_version": self.factor_version,
+            "status": self.status,
+            "definition": _copy_json_like(self.definition),
+            "dependencies": _copy_json_like(self.dependencies),
+            "quality_summary": _copy_json_like(self.quality_summary),
+            "backtest_summary": _copy_json_like(self.backtest_summary),
+            "stat_summary": _copy_json_like(self.stat_summary),
+            "review": _copy_json_like(self.review),
+        }
+
+    def validate(self) -> ValidationResult:
+        issues: list[ValidationIssue] = []
+
+        _require_non_empty_string("schema_version", self.schema_version, issues)
+        _require_non_empty_string("research_id", self.research_id, issues)
+        _require_non_empty_string("factor_name", self.factor_name, issues)
+        _require_non_empty_string("factor_version", self.factor_version, issues)
+        _validate_status(self.status, issues)
+        _require_non_empty_dict("definition", self.definition, issues)
+        _require_non_empty_dict("dependencies", self.dependencies, issues)
+        _require_non_empty_dict("quality_summary", self.quality_summary, issues)
+        _require_non_empty_dict("backtest_summary", self.backtest_summary, issues)
+        _require_non_empty_dict("stat_summary", self.stat_summary, issues)
+        _validate_review(self.review, issues)
+
+        return ValidationResult(issues)

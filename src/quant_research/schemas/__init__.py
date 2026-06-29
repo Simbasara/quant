@@ -1,6 +1,7 @@
 from quant_research.schemas.common import Severity, ValidationIssue, ValidationResult
 from quant_research.schemas.backtest_result import BacktestResultSchema
 from quant_research.schemas.data_quality import DataQualityCheck, DataQualitySchema
+from quant_research.schemas.factor_registry import FactorRegistrySchema
 from quant_research.schemas.factor_values import FactorValueRow, FactorValueSchema
 from quant_research.schemas.lookahead import LookaheadCheck, LookaheadReportSchema
 from quant_research.schemas.report_manifest import ReportManifestSchema
@@ -11,6 +12,7 @@ __all__ = [
     "BacktestResultSchema",
     "DataQualityCheck",
     "DataQualitySchema",
+    "FactorRegistrySchema",
     "FactorValueRow",
     "FactorValueSchema",
     "LookaheadCheck",

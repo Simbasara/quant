@@ -1162,6 +1162,135 @@ class SchemaContractTests(unittest.TestCase):
         self.assertIn("tests[2].confidence_interval.high", fields)
         self.assertIn("tests[3].confidence_interval", fields)
 
+    def test_factor_registry_round_trips_and_validates_candidate(self):
+        from quant_research.schemas import FactorRegistrySchema
+
+        payload = {
+            "schema_version": "1.0",
+            "research_id": "research-001",
+            "factor_name": "close_to_open_return",
+            "factor_version": "v1",
+            "status": "candidate",
+            "definition": {"module": "tests.fixtures.sample_factors", "function": "close_to_open_return"},
+            "dependencies": {"fields": ["open", "close"], "source": "postgres.fact_stock_daily"},
+            "quality_summary": {"coverage": 0.99},
+            "backtest_summary": {"ic_mean_1d": 0.03},
+            "stat_summary": {"ic_t_test_p_value": 0.02},
+            "review": {"reviewer": "", "decision": "pending", "notes": "candidate requires human review"},
+        }
+
+        schema = FactorRegistrySchema.from_dict(payload)
+        result = schema.validate()
+
+        self.assertTrue(result.passed)
+        self.assertEqual(schema.to_dict(), payload)
+
+    def test_factor_registry_blocks_approved_without_review_and_bad_status(self):
+        from quant_research.schemas import FactorRegistrySchema
+
+        schema = FactorRegistrySchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "factor_name": "close_to_open_return",
+                "factor_version": "v1",
+                "status": "approved",
+                "definition": {},
+                "dependencies": {},
+                "quality_summary": {},
+                "backtest_summary": {},
+                "stat_summary": {},
+                "review": {"reviewer": "", "decision": "pending", "notes": ""},
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("status", fields)
+        self.assertIn("definition", fields)
+        self.assertIn("dependencies", fields)
+        self.assertIn("quality_summary", fields)
+        self.assertIn("backtest_summary", fields)
+        self.assertIn("stat_summary", fields)
+        self.assertIn("review.notes", fields)
+
+    def test_factor_registry_snapshots_nested_input_mapping_values(self):
+        from quant_research.schemas import FactorRegistrySchema
+
+        payload = {
+            "schema_version": "1.0",
+            "research_id": "research-001",
+            "factor_name": "close_to_open_return",
+            "factor_version": "v1",
+            "status": "candidate",
+            "definition": {"parameters": {"window": 5}},
+            "dependencies": {"fields": ["open", "close"], "source": "postgres.fact_stock_daily"},
+            "quality_summary": {"coverage": 0.99},
+            "backtest_summary": {"ic_mean_1d": 0.03},
+            "stat_summary": {"ic_t_test_p_value": 0.02},
+            "review": {"reviewer": "", "decision": "pending", "notes": "candidate requires human review"},
+        }
+
+        schema = FactorRegistrySchema.from_dict(payload)
+        payload["dependencies"]["fields"].append("future_return")
+        payload["definition"]["parameters"]["window"] = 20
+
+        serialized = schema.to_dict()
+        self.assertEqual(serialized["dependencies"]["fields"], ["open", "close"])
+        self.assertEqual(serialized["definition"]["parameters"]["window"], 5)
+
+    def test_factor_registry_to_dict_returns_nested_snapshot_values(self):
+        from quant_research.schemas import FactorRegistrySchema
+
+        payload = {
+            "schema_version": "1.0",
+            "research_id": "research-001",
+            "factor_name": "close_to_open_return",
+            "factor_version": "v1",
+            "status": "candidate",
+            "definition": {"parameters": {"window": 5}},
+            "dependencies": {"fields": ["open", "close"], "source": "postgres.fact_stock_daily"},
+            "quality_summary": {"coverage": 0.99},
+            "backtest_summary": {"ic_mean_1d": 0.03},
+            "stat_summary": {"ic_t_test_p_value": 0.02},
+            "review": {"reviewer": "", "decision": "pending", "notes": "candidate requires human review"},
+        }
+
+        schema = FactorRegistrySchema.from_dict(payload)
+        serialized = schema.to_dict()
+        serialized["dependencies"]["fields"].append("future_return")
+        serialized["definition"]["parameters"]["window"] = 20
+
+        next_serialized = schema.to_dict()
+        self.assertEqual(next_serialized["dependencies"]["fields"], ["open", "close"])
+        self.assertEqual(next_serialized["definition"]["parameters"]["window"], 5)
+
+    def test_factor_registry_blocks_approved_review_decision(self):
+        from quant_research.schemas import FactorRegistrySchema
+
+        schema = FactorRegistrySchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "factor_name": "close_to_open_return",
+                "factor_version": "v1",
+                "status": "candidate",
+                "definition": {"module": "tests.fixtures.sample_factors", "function": "close_to_open_return"},
+                "dependencies": {"fields": ["open", "close"], "source": "postgres.fact_stock_daily"},
+                "quality_summary": {"coverage": 0.99},
+                "backtest_summary": {"ic_mean_1d": 0.03},
+                "stat_summary": {"ic_t_test_p_value": 0.02},
+                "review": {"reviewer": "lead", "decision": "approved", "notes": "do not allow through this schema"},
+            }
+        )
+
+        result = schema.validate()
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("review.decision", {issue.field for issue in result.issues})
+
 
 if __name__ == "__main__":
     unittest.main()
