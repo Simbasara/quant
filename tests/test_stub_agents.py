@@ -2,7 +2,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from quant_research.agents import AuditAgent, BacktestAgent, DataAgent, FactorAgent, ReportAgent, StatAgent
+from quant_research.agents import BacktestAgent, DataAgent, FactorAgent, ReportAgent, StatAgent
+from quant_research.agents.audit import AuditAgent
+from quant_research.agents.stubs import AuditAgent as StubAuditAgent
 from quant_research.orchestration.protocols import AgentContext, AgentStatus
 from quant_research.schemas import DataQualitySchema, FactorValueSchema, LookaheadReportSchema, ReportManifestSchema
 from tests.test_orchestration_protocols import valid_config
@@ -28,7 +30,7 @@ class StubAgentTests(unittest.TestCase):
             cases = (
                 (DataAgent(), "data_quality", DataQualitySchema),
                 (FactorAgent(), "factor_values", FactorValueSchema),
-                (AuditAgent(), "lookahead_report", LookaheadReportSchema),
+                (StubAuditAgent(), "lookahead_report", LookaheadReportSchema),
                 (BacktestAgent(), "backtest_result", dict),
                 (StatAgent(), "stat_test_result", dict),
                 (ReportAgent(), "report_manifest", ReportManifestSchema),
@@ -45,7 +47,10 @@ class StubAgentTests(unittest.TestCase):
                     if hasattr(artifact, "validate"):
                         self.assertTrue(artifact.validate().passed)
 
-            self.assertTrue(DataAgent().run(context).artifacts["data_quality"].checks[0].evidence.startswith("stub=True"))
+            data_artifacts = DataAgent().run(context).artifacts
+            self.assertTrue(data_artifacts["data_quality"].checks[0].evidence.startswith("stub=True"))
+            self.assertIn("factor_input", data_artifacts)
+            self.assertEqual(data_artifacts["factor_input"]["rows"][0]["asset_id"], "STUB_ASSET")
             self.assertTrue(FactorAgent().run(context).artifacts["factor_values"].rows[0].metadata["stub"])
             self.assertTrue(BacktestAgent().run(context).artifacts["backtest_result"]["stub"])
             self.assertTrue(StatAgent().run(context).artifacts["stat_test_result"]["stub"])

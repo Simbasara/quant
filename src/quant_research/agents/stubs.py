@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from quant_research.factors import FactorInputBundle
 from quant_research.orchestration.protocols import AgentContext, AgentResult, AgentStatus, BaseAgent
 from quant_research.schemas import DataQualitySchema, FactorValueSchema, LookaheadReportSchema, ReportManifestSchema
 
@@ -28,7 +31,30 @@ class DataAgent(BaseAgent):
                 ],
             }
         )
-        return AgentResult(stage=self.name, status=AgentStatus.PASSED, artifacts={"data_quality": artifact})
+        factor_input = FactorInputBundle(
+            rows=[
+                {
+                    "date": str(context.config.start_date),
+                    "asset_id": "STUB_ASSET",
+                    "open": 1.0,
+                    "close": 1.0,
+                    "as_of_date": str(context.config.start_date),
+                }
+            ],
+            source="stub",
+            field_availability={
+                "date": "as_of_date",
+                "asset_id": "as_of_date",
+                "open": "as_of_date",
+                "close": "as_of_date",
+            },
+            research_id=context.research_id,
+            metadata={"stub": True, "note": NOT_FOR_RESEARCH_USE},
+        )
+        artifacts = {"data_quality": artifact}
+        if _should_emit_factor_input_artifact(context):
+            artifacts["factor_input"] = factor_input.to_dict()
+        return AgentResult(stage=self.name, status=AgentStatus.PASSED, artifacts=artifacts)
 
 
 class FactorAgent(BaseAgent):
@@ -51,6 +77,11 @@ class FactorAgent(BaseAgent):
             }
         )
         return AgentResult(stage=self.name, status=AgentStatus.PASSED, artifacts={"factor_values": artifact})
+
+
+def _should_emit_factor_input_artifact(context: AgentContext) -> bool:
+    artifact_paths = context.metadata.get("artifact_paths", {})
+    return not (isinstance(artifact_paths, Mapping) and set(artifact_paths) == {"research_config"})
 
 
 class AuditAgent(BaseAgent):

@@ -1,5 +1,6 @@
-from quant_research.agents.stubs import AuditAgent, BacktestAgent, DataAgent, FactorAgent, ReportAgent, StatAgent
+from quant_research.agents.audit import AuditAgent
 from quant_research.agents.postgres_data import PostgresDataAgent
+from quant_research.agents.stubs import BacktestAgent, DataAgent, FactorAgent, ReportAgent, StatAgent
 
 __all__ = [
     "AuditAgent",
