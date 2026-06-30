@@ -63,19 +63,20 @@ class LookaheadGuard:
     def _input_as_of_date_not_future(self, rows: list[dict[str, Any]]) -> LookaheadCheck:
         affected_dates: set[str] = set()
         affected_assets: set[str] = set()
+        future_count = 0
 
         for row in rows:
             row_date = _parse_date(row.get("date"))
             as_of_date = _parse_date(row.get("as_of_date"))
             if row_date is not None and as_of_date is not None and as_of_date > row_date:
+                future_count += 1
                 _add_if_string(affected_dates, row.get("date"))
                 _add_if_string(affected_assets, row.get("asset_id"))
 
-        passed = not affected_dates and not affected_assets
-        return _check(
+        passed = future_count == 0
+        return _blocker_check(
             "input_as_of_date_not_future",
-            "blocker",
-            passed,
+            future_count,
             affected_dates,
             affected_assets,
             "All input as_of_date values are on or before the factor date."

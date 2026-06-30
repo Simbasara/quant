@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 from quant_research.audit import LookaheadGuard
 from quant_research.factors import FactorInputBundle
 from quant_research.schemas import FactorValueSchema, ResearchConfigSchema
@@ -203,6 +205,41 @@ def test_lookahead_guard_blocks_future_as_of_date():
     assert check.passed is False
     assert check.affected_dates == ["2024-01-02"]
     assert check.affected_assets == ["000001.SZ"]
+    assert "as_of_date after factor date" in check.evidence
+
+
+def test_lookahead_guard_blocks_future_as_of_date_without_identifiers():
+    factor_input = FactorInputBundle(
+        research_id="research-001",
+        rows=[
+            {
+                "date": date(2024, 1, 2),
+                "asset_id": 1,
+                "open": 10.0,
+                "close": 11.0,
+                "as_of_date": "2024-01-03",
+            }
+        ],
+    )
+    factor_values = _factor_values(
+        [
+            {
+                "date": "2024-01-02",
+                "asset_id": "000001.SZ",
+                "factor_name": "close_to_open_return",
+                "factor_value": 0.1,
+                "metadata": {},
+            }
+        ]
+    )
+
+    report = LookaheadGuard().run(_config(), factor_input, factor_values)
+    check = _check(report, "input_as_of_date_not_future")
+
+    assert check.severity == "blocker"
+    assert check.passed is False
+    assert check.affected_dates == []
+    assert check.affected_assets == []
     assert "as_of_date after factor date" in check.evidence
 
 
