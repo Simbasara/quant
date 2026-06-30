@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import math
+import sys
 from typing import Any
 
 from quant_research.schemas.common import ValidationIssue, ValidationResult, blocker
 from quant_research.schemas.data_quality import _payload_or_empty, _require_non_empty_string
+
+
+_MAX_FLOAT_INT = int(sys.float_info.max)
 
 
 def _copy_sequence(value: object) -> object:
@@ -22,11 +26,19 @@ def _mapping_value(value: object, key: str) -> object:
     return value.get(key) if isinstance(value, dict) else None
 
 
+def _is_finite_numeric(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    if isinstance(value, int):
+        return -_MAX_FLOAT_INT <= value <= _MAX_FLOAT_INT
+    return math.isfinite(value)
+
+
 def _require_numeric(field_name: str, value: object, issues: list[ValidationIssue]) -> None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         issues.append(blocker(field_name, f"{field_name} must be a number"))
         return
-    if not math.isfinite(value):
+    if not _is_finite_numeric(value):
         issues.append(blocker(field_name, f"{field_name} must be a finite number"))
 
 
@@ -34,7 +46,7 @@ def _require_p_value(field_name: str, value: object, issues: list[ValidationIssu
     if isinstance(value, bool) or not isinstance(value, int | float):
         issues.append(blocker(field_name, f"{field_name} must be a number"))
         return
-    if not math.isfinite(value) or value < 0 or value > 1:
+    if not _is_finite_numeric(value) or value < 0 or value > 1:
         issues.append(blocker(field_name, f"{field_name} must be between 0 and 1 inclusive"))
 
 

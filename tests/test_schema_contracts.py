@@ -1334,6 +1334,78 @@ class SchemaContractTests(unittest.TestCase):
         self.assertIn("tests[1].p_value", fields)
         self.assertIn("robustness_slices[0].value", fields)
 
+    def test_stat_test_result_blocks_unrepresentable_large_integers_without_raising(self):
+        from quant_research.schemas import StatTestResultSchema
+
+        huge_integer = 10**1000
+        schema = StatTestResultSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "tests": [
+                    {
+                        "method": "ic_mean_t_test",
+                        "target": "ic_1d",
+                        "statistic": huge_integer,
+                        "p_value": huge_integer,
+                        "confidence_interval": {"low": -huge_integer, "high": huge_integer},
+                        "sample_size": 240,
+                        "interpretation": "Unrepresentable integers should be blocked, not raised.",
+                    }
+                ],
+                "robustness_slices": [
+                    {
+                        "slice_name": "year_2024",
+                        "metric": "ic_mean_1d",
+                        "value": huge_integer,
+                        "sample_size": 240,
+                    }
+                ],
+                "multiple_testing_warning": "Single-factor run; record repeated trials separately before approval.",
+                "interpretation": "Candidate requires review; statistical significance is not a trading guarantee.",
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("tests[0].statistic", fields)
+        self.assertIn("tests[0].p_value", fields)
+        self.assertIn("tests[0].confidence_interval.low", fields)
+        self.assertIn("tests[0].confidence_interval.high", fields)
+        self.assertIn("robustness_slices[0].value", fields)
+
+    def test_stat_test_result_allows_finite_integer_numeric_values(self):
+        from quant_research.schemas import StatTestResultSchema
+
+        schema = StatTestResultSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "tests": [
+                    {
+                        "method": "ic_mean_t_test",
+                        "target": "ic_1d",
+                        "statistic": 1,
+                        "p_value": 1,
+                        "confidence_interval": {"low": 0, "high": 1},
+                        "sample_size": 240,
+                        "interpretation": "Finite integer numerics remain valid.",
+                    }
+                ],
+                "robustness_slices": [
+                    {"slice_name": "year_2024", "metric": "ic_mean_1d", "value": 1, "sample_size": 240}
+                ],
+                "multiple_testing_warning": "Single-factor run; record repeated trials separately before approval.",
+                "interpretation": "Candidate requires review; statistical significance is not a trading guarantee.",
+            }
+        )
+
+        result = schema.validate()
+
+        self.assertTrue(result.passed)
+
     def test_stat_test_result_blocks_malformed_confidence_intervals(self):
         import math
 
