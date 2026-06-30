@@ -1376,6 +1376,58 @@ class SchemaContractTests(unittest.TestCase):
         self.assertIn("tests[0].confidence_interval.high", fields)
         self.assertIn("robustness_slices[0].value", fields)
 
+    def test_stat_test_result_blocks_non_json_extra_fields_without_raising(self):
+        from quant_research.schemas import StatTestResultSchema
+
+        cyclic_test = {
+            "method": "rank_ic_t_test",
+            "target": "rank_ic_1d",
+            "statistic": 1.1,
+            "p_value": 0.2,
+            "confidence_interval": {"low": 0, "high": 1},
+            "sample_size": 240,
+            "interpretation": "Cyclic evidence should be blocked before artifact write.",
+        }
+        cyclic_test["evidence"] = cyclic_test
+        schema = StatTestResultSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": "research-001",
+                "tests": [
+                    {
+                        "method": "ic_mean_t_test",
+                        "target": "ic_1d",
+                        "statistic": 1.0,
+                        "p_value": 0.1,
+                        "confidence_interval": {"low": 0, "high": 1},
+                        "sample_size": 240,
+                        "interpretation": "Object evidence should be blocked before artifact write.",
+                        "evidence": object(),
+                    },
+                    cyclic_test,
+                ],
+                "robustness_slices": [
+                    {
+                        "slice_name": "year_2024",
+                        "metric": "ic_mean_1d",
+                        "value": 1.0,
+                        "sample_size": 240,
+                        "evidence": object(),
+                    }
+                ],
+                "multiple_testing_warning": "Single-factor run; record repeated trials separately before approval.",
+                "interpretation": "Candidate requires review; statistical significance is not a trading guarantee.",
+            }
+        )
+
+        result = schema.validate()
+        fields = {issue.field for issue in result.issues}
+
+        self.assertTrue(result.has_blockers)
+        self.assertIn("tests[0].evidence", fields)
+        self.assertIn("tests[1].evidence", fields)
+        self.assertIn("robustness_slices[0].evidence", fields)
+
     def test_stat_test_result_allows_finite_integer_numeric_values(self):
         from quant_research.schemas import StatTestResultSchema
 
