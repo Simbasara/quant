@@ -135,6 +135,42 @@ def test_lookahead_guard_blocks_missing_as_of_date():
     assert "missing as_of_date" in check.evidence
 
 
+def test_lookahead_guard_blocks_missing_as_of_date_without_identifiers():
+    factor_input = FactorInputBundle(
+        research_id="research-001",
+        rows=[
+            {
+                "date": 20240102,
+                "asset_id": 1,
+                "open": 10.0,
+                "close": 11.0,
+            }
+        ],
+    )
+    factor_values = _factor_values(
+        [
+            {
+                "date": "2024-01-02",
+                "asset_id": "000001.SZ",
+                "factor_name": "close_to_open_return",
+                "factor_value": 0.1,
+                "metadata": {},
+            }
+        ]
+    )
+
+    report = LookaheadGuard().run(_config(), factor_input, factor_values)
+    check = _check(report, "input_as_of_date_present")
+
+    assert check.severity == "blocker"
+    assert check.passed is False
+    assert check.affected_dates == []
+    assert check.affected_assets == []
+    assert "missing as_of_date" in check.evidence
+    assert "unknown date" in check.evidence
+    assert "unknown asset" in check.evidence
+
+
 def test_lookahead_guard_blocks_future_as_of_date():
     factor_input = FactorInputBundle(
         research_id="research-001",

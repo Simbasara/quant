@@ -36,22 +36,27 @@ class LookaheadGuard:
     def _input_as_of_date_present(self, rows: list[dict[str, Any]]) -> LookaheadCheck:
         affected_dates: set[str] = set()
         affected_assets: set[str] = set()
+        missing_count = 0
+        has_unknown_date = False
+        has_unknown_asset = False
 
         for row in rows:
             if _parse_date(row.get("as_of_date")) is None:
-                _add_if_string(affected_dates, row.get("date"))
-                _add_if_string(affected_assets, row.get("asset_id"))
+                missing_count += 1
+                date_recorded = _add_if_string(affected_dates, row.get("date"))
+                asset_recorded = _add_if_string(affected_assets, row.get("asset_id"))
+                has_unknown_date = has_unknown_date or not date_recorded
+                has_unknown_asset = has_unknown_asset or not asset_recorded
 
-        passed = not affected_dates and not affected_assets
-        return _check(
+        passed = missing_count == 0
+        return _blocker_check(
             "input_as_of_date_present",
-            "blocker",
-            passed,
+            missing_count,
             affected_dates,
             affected_assets,
             "All input rows include valid ISO as_of_date."
             if passed
-            else "Input rows have missing as_of_date or invalid ISO as_of_date.",
+            else _missing_as_of_date_evidence(has_unknown_date, has_unknown_asset),
             "Provide an as_of_date for every input row before factor generation.",
         )
 
@@ -216,6 +221,25 @@ def _check(
     )
 
 
+def _blocker_check(
+    check_name: str,
+    finding_count: int,
+    affected_dates: set[str],
+    affected_assets: set[str],
+    evidence: str,
+    recommendation: str,
+) -> LookaheadCheck:
+    return _check(
+        check_name,
+        "blocker",
+        finding_count == 0,
+        affected_dates,
+        affected_assets,
+        evidence,
+        recommendation,
+    )
+
+
 def _parse_date(value: object) -> date | None:
     if isinstance(value, date):
         return value
@@ -233,9 +257,23 @@ def _dict_rows(value: object) -> list[dict[str, Any]]:
     return [row for row in value if isinstance(row, dict)]
 
 
-def _add_if_string(values: set[str], value: object) -> None:
+def _missing_as_of_date_evidence(has_unknown_date: bool, has_unknown_asset: bool) -> str:
+    evidence = "Input rows have missing as_of_date or invalid ISO as_of_date."
+    placeholders = []
+    if has_unknown_date:
+        placeholders.append("unknown date")
+    if has_unknown_asset:
+        placeholders.append("unknown asset")
+    if placeholders:
+        evidence = f"{evidence} Rows include {', '.join(placeholders)} placeholders."
+    return evidence
+
+
+def _add_if_string(values: set[str], value: object) -> bool:
     if isinstance(value, str) and value:
         values.add(value)
+        return True
+    return False
 
 
 def _add_display_value(values: set[str], value: object) -> None:
