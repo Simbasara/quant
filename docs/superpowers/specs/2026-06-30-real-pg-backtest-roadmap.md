@@ -43,11 +43,11 @@ Current test baseline after Stage 1:
 
 ## Current Boundary
 
-The project can already read real PostgreSQL data and generate real Python factor values.
+The project can already read real PostgreSQL data, generate real Python factor values, and block obvious daily price-data lookahead leaks.
 
 The project cannot yet claim a real quantitative analysis and backtest loop, because the downstream execution stages are still stubs:
 
-- `AuditAgent` is a deterministic stub and does not run a real `LookaheadGuard`.
+- `AuditAgent` runs the real daily price-data `LookaheadGuard` and persists its report before the orchestrator evaluates blockers.
 - `BacktestAgent` is a deterministic stub and does not calculate IC, Rank IC, group returns, long-short returns, turnover, or net value.
 - `StatAgent` is a deterministic stub and does not run t-tests, monotonicity checks, robustness checks, or multiple-test warnings.
 - `ReportAgent` writes a manifest-shaped artifact but does not render a formal Markdown research report.
@@ -58,9 +58,9 @@ The project cannot yet claim a real quantitative analysis and backtest loop, bec
 
 ## Distance to a Real PG Quantitative Loop
 
-Real PostgreSQL reads and Python factor calculation already work. Four core implementation stages remain before the project can run a non-stub quantitative analysis loop: real lookahead checks, real cross-sectional backtesting, real statistical tests, and Markdown report generation. Explicit candidate registration is the fifth remaining stage for the complete first-stage MVP.
+Real PostgreSQL reads, Python factor calculation, and daily price-data lookahead checks already work. Three core implementation stages remain before the project can run a non-stub quantitative analysis loop: real cross-sectional backtesting, real statistical tests, and Markdown report generation. Explicit candidate registration is the fourth remaining stage for the complete first-stage MVP.
 
-The next development task is Stage 2, the daily price-data `LookaheadGuard` MVP. A credible first real PG backtest should only be claimed after Stages 2 through 5 are complete and verified together.
+Stage 2, the daily price-data `LookaheadGuard` MVP, is complete. The next development task is Stage 3, the real daily cross-sectional `BacktestAgent` MVP. A credible first real PG backtest should only be claimed after Stages 3 through 5 are complete and verified together.
 
 ## Important Research Limitations
 
@@ -80,7 +80,7 @@ Recommended route:
 
 ```text
 1. Strict downstream schemas (completed 2026-06-30)
-2. Real LookaheadGuard MVP
+2. Real LookaheadGuard MVP (completed 2026-06-30)
 3. Real BacktestAgent MVP
 4. Real StatAgent MVP
 5. Markdown ReportAgent MVP
@@ -154,6 +154,8 @@ Acceptance:
 - Existing stub workflow remains usable during transition.
 
 ## Stage 2: Real LookaheadGuard MVP
+
+Status: completed on 2026-06-30. Verification: `225 passed, 50 subtests passed in 0.18s`.
 
 Goal: replace the stub audit stage with a real blocker gate for daily price-based factors.
 
