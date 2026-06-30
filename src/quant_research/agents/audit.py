@@ -25,10 +25,19 @@ class AuditAgent(BaseAgent):
         factor_input_payload, factor_input_issue = _read_artifact_payload(context, "factor_input")
         if factor_input_issue is not None:
             return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=[factor_input_issue])
+        factor_input_boundary_issue = _artifact_research_id_issue(context, factor_input_payload, "factor_input")
+        if factor_input_boundary_issue is not None:
+            return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=[factor_input_boundary_issue])
+        factor_input_rows_issue = _factor_input_rows_issue(factor_input_payload)
+        if factor_input_rows_issue is not None:
+            return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=[factor_input_rows_issue])
 
         factor_values_payload, factor_values_issue = _read_artifact_payload(context, "factor_values")
         if factor_values_issue is not None:
             return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=[factor_values_issue])
+        factor_values_boundary_issue = _artifact_research_id_issue(context, factor_values_payload, "factor_values")
+        if factor_values_boundary_issue is not None:
+            return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=[factor_values_boundary_issue])
 
         factor_input = FactorInputBundle.from_dict(factor_input_payload)
         factor_values = FactorValueSchema.from_dict(factor_values_payload)
@@ -79,6 +88,31 @@ def _read_artifact_payload(context: AgentContext, artifact_name: str) -> tuple[d
         return {}, _blocker(field, f"{artifact_name} artifact payload must be a JSON object")
 
     return payload, None
+
+
+def _artifact_research_id_issue(
+    context: AgentContext, payload: Mapping[str, Any], artifact_name: str
+) -> ValidationIssue | None:
+    if payload.get("research_id") != context.research_id:
+        return _blocker(
+            f"audit.{artifact_name}.research_id",
+            f"{artifact_name} research_id must match current research_id",
+        )
+    return None
+
+
+def _factor_input_rows_issue(payload: Mapping[str, Any]) -> ValidationIssue | None:
+    rows = payload.get("rows")
+    if not isinstance(rows, list) or not rows:
+        return _blocker("audit.factor_input.rows", "factor_input rows must be a non-empty list")
+
+    for index, row in enumerate(rows):
+        if not isinstance(row, Mapping):
+            return _blocker(
+                f"audit.factor_input.rows.{index}",
+                "factor_input rows must contain row objects",
+            )
+    return None
 
 
 def _blocker(field: str, message: str) -> ValidationIssue:
