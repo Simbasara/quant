@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from quant_research.audit import LookaheadGuard
 from quant_research.factors import FactorInputBundle
@@ -171,6 +171,42 @@ def test_lookahead_guard_blocks_missing_as_of_date_without_identifiers():
     assert "missing as_of_date" in check.evidence
     assert "unknown date" in check.evidence
     assert "unknown asset" in check.evidence
+
+
+def test_lookahead_guard_rejects_datetime_as_of_date_without_crashing():
+    factor_input = FactorInputBundle(
+        research_id="research-001",
+        rows=[
+            {
+                "date": "2024-01-02",
+                "asset_id": "000001.SZ",
+                "open": 10.0,
+                "close": 11.0,
+                "as_of_date": datetime(2024, 1, 3, 9, 30),
+            }
+        ],
+    )
+    factor_values = _factor_values(
+        [
+            {
+                "date": "2024-01-02",
+                "asset_id": "000001.SZ",
+                "factor_name": "close_to_open_return",
+                "factor_value": 0.1,
+                "metadata": {},
+            }
+        ]
+    )
+
+    report = LookaheadGuard().run(_config(), factor_input, factor_values)
+    check = _check(report, "input_as_of_date_present")
+
+    assert report.validate().passed
+    assert check.severity == "blocker"
+    assert check.passed is False
+    assert check.affected_dates == ["2024-01-02"]
+    assert check.affected_assets == ["000001.SZ"]
+    assert "invalid ISO as_of_date" in check.evidence
 
 
 def test_lookahead_guard_blocks_future_as_of_date():

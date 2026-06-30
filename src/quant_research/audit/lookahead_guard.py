@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from quant_research.factors import FactorInputBundle, RESERVED_LEAKAGE_FIELDS
@@ -242,6 +242,8 @@ def _blocker_check(
 
 
 def _parse_date(value: object) -> date | None:
+    if isinstance(value, datetime):
+        return None
     if isinstance(value, date):
         return value
     if not isinstance(value, str) or not value:
