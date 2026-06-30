@@ -22,10 +22,15 @@ class AuditAgent(BaseAgent):
             report = _forced_blocker_report(context)
             return AgentResult(stage=self.name, status=AgentStatus.PASSED, artifacts={"lookahead_report": report})
 
+        factor_input_payload, factor_input_issue = _read_artifact_payload(context, "factor_input")
+        if factor_input_issue is not None:
+            return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=[factor_input_issue])
+
         factor_values_payload, factor_values_issue = _read_artifact_payload(context, "factor_values")
         if factor_values_issue is not None:
             return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=[factor_values_issue])
 
+        factor_input = FactorInputBundle.from_dict(factor_input_payload)
         factor_values = FactorValueSchema.from_dict(factor_values_payload)
         factor_value_validation = factor_values.validate()
         if factor_value_validation.has_blockers:
@@ -38,15 +43,6 @@ class AuditAgent(BaseAgent):
                     if issue.severity == Severity.BLOCKER
                 ],
             )
-
-        factor_input_payload, factor_input_issue = _read_artifact_payload(context, "factor_input")
-        if factor_input_issue is not None:
-            if _can_synthesize_legacy_factor_input(context, factor_input_issue):
-                factor_input = _factor_input_from_factor_values(context, factor_values)
-            else:
-                return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=[factor_input_issue])
-        else:
-            factor_input = FactorInputBundle.from_dict(factor_input_payload)
 
         report = LookaheadGuard().run(context.config, factor_input, factor_values)
         report_validation = report.validate()
@@ -83,35 +79,6 @@ def _read_artifact_payload(context: AgentContext, artifact_name: str) -> tuple[d
         return {}, _blocker(field, f"{artifact_name} artifact payload must be a JSON object")
 
     return payload, None
-
-
-def _can_synthesize_legacy_factor_input(context: AgentContext, issue: ValidationIssue) -> bool:
-    artifact_paths = context.metadata.get("artifact_paths", {})
-    return (
-        isinstance(artifact_paths, Mapping)
-        and "research_config" in artifact_paths
-        and issue.field == "audit.factor_input"
-        and "missing factor_input artifact path" in issue.message
-    )
-
-
-def _factor_input_from_factor_values(context: AgentContext, factor_values: FactorValueSchema) -> FactorInputBundle:
-    rows = [
-        {
-            "date": row["date"],
-            "asset_id": row["asset_id"],
-            "as_of_date": row["date"],
-        }
-        for row in factor_values.to_dict()["rows"]
-        if isinstance(row, dict)
-    ]
-    return FactorInputBundle(
-        rows=rows,
-        source="legacy_orchestrator_factor_values",
-        field_availability={"date": "as_of_date", "asset_id": "as_of_date"},
-        research_id=context.research_id,
-        metadata={"compatibility_fallback": True},
-    )
 
 
 def _blocker(field: str, message: str) -> ValidationIssue:

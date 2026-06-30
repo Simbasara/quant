@@ -73,6 +73,21 @@ class StubAgentTests(unittest.TestCase):
             self.assertEqual(report.checks[0].severity, "blocker")
             self.assertFalse(report.checks[0].passed)
 
+    def test_data_agent_always_emits_factor_input(self):
+        with TemporaryDirectory() as tmpdir:
+            context = AgentContext(
+                research_id="research-001",
+                config=valid_config(),
+                artifact_root=Path(tmpdir),
+                metadata={"artifact_paths": {"research_config": "artifacts/research-001/research_config.json"}},
+            )
+
+            artifacts = DataAgent().run(context).artifacts
+
+            self.assertIn("data_quality", artifacts)
+            self.assertIn("factor_input", artifacts)
+            self.assertEqual(artifacts["factor_input"]["rows"][0]["asset_id"], "STUB_ASSET")
+
     def test_report_agent_fallback_manifest_paths_match_json_artifacts(self):
         with TemporaryDirectory() as tmpdir:
             context = AgentContext(

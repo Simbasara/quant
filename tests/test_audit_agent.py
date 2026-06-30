@@ -107,6 +107,29 @@ def test_audit_agent_blocks_missing_factor_input_path():
         assert "missing factor_input artifact path" in result.issues[0].message
 
 
+def test_audit_agent_blocks_missing_factor_input_path_even_with_research_config_artifact():
+    with TemporaryDirectory() as tmpdir:
+        artifact_root = Path(tmpdir)
+        research_config_path = artifact_root / "research_config.json"
+        factor_values_path = artifact_root / "factor_values.json"
+        _write_json(research_config_path, valid_config().to_dict())
+        _write_json(factor_values_path, _factor_values_payload())
+
+        result = AuditAgent().run(
+            _context(
+                tmpdir,
+                {
+                    "research_config": str(research_config_path),
+                    "factor_values": str(factor_values_path),
+                },
+            )
+        )
+
+        assert result.status == AgentStatus.BLOCKED
+        assert result.issues[0].field == "audit.factor_input"
+        assert "missing factor_input artifact path" in result.issues[0].message
+
+
 def test_audit_agent_blocks_unreadable_factor_values_path():
     with TemporaryDirectory() as tmpdir:
         factor_input_path = Path(tmpdir) / "factor_input.json"

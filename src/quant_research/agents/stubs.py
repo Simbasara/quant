@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-
 from quant_research.factors import FactorInputBundle
 from quant_research.orchestration.protocols import AgentContext, AgentResult, AgentStatus, BaseAgent
 from quant_research.schemas import DataQualitySchema, FactorValueSchema, LookaheadReportSchema, ReportManifestSchema
@@ -51,10 +49,11 @@ class DataAgent(BaseAgent):
             research_id=context.research_id,
             metadata={"stub": True, "note": NOT_FOR_RESEARCH_USE},
         )
-        artifacts = {"data_quality": artifact}
-        if _should_emit_factor_input_artifact(context):
-            artifacts["factor_input"] = factor_input.to_dict()
-        return AgentResult(stage=self.name, status=AgentStatus.PASSED, artifacts=artifacts)
+        return AgentResult(
+            stage=self.name,
+            status=AgentStatus.PASSED,
+            artifacts={"data_quality": artifact, "factor_input": factor_input.to_dict()},
+        )
 
 
 class FactorAgent(BaseAgent):
@@ -77,12 +76,6 @@ class FactorAgent(BaseAgent):
             }
         )
         return AgentResult(stage=self.name, status=AgentStatus.PASSED, artifacts={"factor_values": artifact})
-
-
-def _should_emit_factor_input_artifact(context: AgentContext) -> bool:
-    artifact_paths = context.metadata.get("artifact_paths", {})
-    return not (isinstance(artifact_paths, Mapping) and set(artifact_paths) == {"research_config"})
-
 
 class AuditAgent(BaseAgent):
     name = "audit"
