@@ -5,11 +5,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from quant_research.agents import AuditAgent, PostgresDataAgent
-from quant_research.factors import PythonFactorAgent
+from quant_research.factors import FactorInputBundle, PythonFactorAgent
 from quant_research.orchestration import AgentResult, AgentStatus, BaseAgent, ResearchOrchestrator, RunStatus
 from quant_research.schemas import (
     BacktestResultSchema,
     DataQualitySchema,
+    FactorValueSchema,
     ResearchConfigSchema,
     Severity,
     ValidationIssue,
@@ -46,6 +47,7 @@ def test_successful_run_writes_expected_artifacts():
         assert set(result.artifact_paths) == {
             "research_config",
             "data_quality",
+            "factor_input",
             "factor_values",
             "lookahead_report",
             "backtest_result",
@@ -270,7 +272,21 @@ def test_non_blocking_agent_issues_are_persisted_without_stopping_run():
             return AgentResult(
                 stage=self.name,
                 status=AgentStatus.PASSED,
-                artifacts={"data_quality": artifact},
+                artifacts={
+                    "data_quality": artifact,
+                    "factor_input": FactorInputBundle(
+                        research_id=context.research_id,
+                        rows=[
+                            {
+                                "date": str(context.config.start_date),
+                                "asset_id": "STUB_ASSET",
+                                "open": 1.0,
+                                "close": 1.0,
+                                "as_of_date": str(context.config.start_date),
+                            }
+                        ],
+                    ).to_dict(),
+                },
                 issues=[
                     ValidationIssue(
                         field="coverage",
@@ -329,13 +345,138 @@ def test_lookahead_blocker_stops_before_backtest():
         assert "backtest_result" not in result.artifact_paths
 
 
-def test_orchestrator_runs_with_python_factor_agent_and_writes_real_factor_values():
-    from quant_research.factors import FactorInputBundle, PythonFactorAgent
+def test_real_audit_blocker_stops_before_backtest_and_writes_report():
+    class FutureAsOfDataAgent(BaseAgent):
+        name = "data"
 
+        def run(self, context):
+            quality = DataQualitySchema.from_dict(
+                {
+                    "schema_version": "1.0",
+                    "research_id": context.research_id,
+                    "checks": [
+                        {
+                            "check_name": "daily_rows_present",
+                            "severity": "info",
+                            "passed": True,
+                            "affected_dates": [],
+                            "affected_assets": [],
+                            "evidence": "row_count=1",
+                            "recommendation": "continue",
+                        }
+                    ],
+                }
+            )
+            return AgentResult(
+                stage=self.name,
+                status=AgentStatus.PASSED,
+                artifacts={
+                    "data_quality": quality,
+                    "factor_input": {
+                        "schema_version": "1.0",
+                        "research_id": context.research_id,
+                        "rows": [
+                            {
+                                "date": "2024-01-02",
+                                "asset_id": "000001.SZ",
+                                "open": 10.0,
+                                "close": 11.0,
+                                "as_of_date": "2024-01-03",
+                            }
+                        ],
+                        "source": "unit-test",
+                        "field_availability": {"close": "as_of_date"},
+                        "metadata": {},
+                    },
+                },
+            )
+
+    class CleanFactorAgent(BaseAgent):
+        name = "factor"
+
+        def run(self, context):
+            artifact = FactorValueSchema.from_dict(
+                {
+                    "schema_version": "1.0",
+                    "research_id": context.research_id,
+                    "rows": [
+                        {
+                            "date": "2024-01-02",
+                            "asset_id": "000001.SZ",
+                            "factor_name": "close_to_open_return",
+                            "factor_value": 0.1,
+                            "metadata": {},
+                        }
+                    ],
+                }
+            )
+            return AgentResult(stage=self.name, status=AgentStatus.PASSED, artifacts={"factor_values": artifact})
+
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(
+            tmpdir,
+            data_agent=FutureAsOfDataAgent(),
+            factor_agent=CleanFactorAgent(),
+        ).run(valid_config())
+
+        assert result.status == RunStatus.BLOCKED
+        assert result.blocked_stage == "audit"
+        assert "lookahead_report" in result.artifact_paths
+        assert "backtest" not in result.completed_stages
+        assert "backtest_result" not in result.artifact_paths
+
+        report = json.loads(Path(result.artifact_paths["lookahead_report"]).read_text())
+        checks = {check["check_name"]: check for check in report["checks"]}
+        assert checks["input_as_of_date_not_future"]["passed"] is False
+        assert checks["input_as_of_date_not_future"]["severity"] == "blocker"
+
+
+def test_orchestrator_runs_with_python_factor_agent_and_writes_real_factor_values():
     rows = [
-        {"date": "2024-01-02", "asset_id": "000001.SZ", "open": 10.0, "close": 11.0},
-        {"date": "2024-01-02", "asset_id": "000002.SZ", "open": 20.0, "close": 19.0},
+        {
+            "date": "2024-01-02",
+            "asset_id": "000001.SZ",
+            "open": 10.0,
+            "close": 11.0,
+            "as_of_date": "2024-01-02",
+        },
+        {
+            "date": "2024-01-02",
+            "asset_id": "000002.SZ",
+            "open": 20.0,
+            "close": 19.0,
+            "as_of_date": "2024-01-02",
+        },
     ]
+    factor_input = FactorInputBundle(rows=rows, research_id="research-001")
+
+    class FactorInputDataAgent(BaseAgent):
+        name = "data"
+
+        def run(self, context):
+            quality = DataQualitySchema.from_dict(
+                {
+                    "schema_version": "1.0",
+                    "research_id": context.research_id,
+                    "checks": [
+                        {
+                            "check_name": "injected_factor_input",
+                            "severity": "info",
+                            "passed": True,
+                            "affected_dates": [],
+                            "affected_assets": [],
+                            "evidence": "row_count=2",
+                            "recommendation": "continue",
+                        }
+                    ],
+                }
+            )
+            return AgentResult(
+                stage=self.name,
+                status=AgentStatus.PASSED,
+                artifacts={"data_quality": quality, "factor_input": factor_input.to_dict()},
+            )
+
     config = ResearchConfigSchema.from_dict(
         {
             **valid_config().to_dict(),
@@ -350,7 +491,8 @@ def test_orchestrator_runs_with_python_factor_agent_and_writes_real_factor_value
     with TemporaryDirectory() as tmpdir:
         result = ResearchOrchestrator(
             tmpdir,
-            factor_agent=PythonFactorAgent(input_bundle=FactorInputBundle(rows=rows)),
+            data_agent=FactorInputDataAgent(),
+            factor_agent=PythonFactorAgent(input_bundle=factor_input),
         ).run(config)
 
         factor_values = json.loads(Path(result.artifact_paths["factor_values"]).read_text())
