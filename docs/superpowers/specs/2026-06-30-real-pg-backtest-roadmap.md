@@ -38,7 +38,7 @@ Test baseline before downstream schema work:
 Current test baseline after Stage 1:
 
 ```text
-201 passed, 50 subtests passed
+202 passed, 50 subtests passed
 ```
 
 ## Current Boundary
@@ -96,7 +96,7 @@ Status: completed on 2026-06-30.
 Delivered:
 
 - Strict backtest, statistical-test, and factor-registry schemas.
-- Recursive payload snapshotting and finite/range validation for numerical results, including unrepresentable large integer blockers.
+- Recursive payload snapshotting, JSON-compatibility checks, and finite/range validation for numerical results, including unrepresentable large integer blockers.
 - Explicit blocking of automatic `approved` factor status or review decisions.
 - Orchestrator integration coverage proving invalid downstream artifacts are not written.
 

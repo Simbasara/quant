@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.14, standard-library `dataclasses`, existing schema helpers in `quant_research.schemas.common`, existing `pytest` / `unittest` tests.
 
-**Execution Status:** Completed on 2026-06-30. Implemented in commits `6d3f83d`, `82c35e7`, `dc4cd1d`, `a1eec0c`, `16ff7c0`, and `c764be0`. Final verification: `201 passed, 50 subtests passed`.
+**Execution Status:** Completed on 2026-06-30. Implemented in commits `6d3f83d`, `82c35e7`, `dc4cd1d`, `a1eec0c`, `16ff7c0`, `c764be0`, and `85436d9`. Final verification: `202 passed, 50 subtests passed`.
 
 ---
 
