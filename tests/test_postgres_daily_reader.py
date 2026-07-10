@@ -169,3 +169,21 @@ def test_fetch_backtest_prices_rejects_missing_buffer_calendar():
         PostgresDailyBarReader(connection).fetch_backtest_prices(
             ("000001.SZ",), "2024-01-02", "2024-01-02", 2, "research-001"
         )
+
+
+def test_fetch_backtest_prices_requires_requested_end_date_calendar_anchor():
+    connection = RecordingConnection(
+        result_queue=[
+            [
+                {"trade_date": "20240103"},
+                {"trade_date": "20240104"},
+                {"trade_date": "20240105"},
+            ],
+            [],
+        ]
+    )
+
+    with pytest.raises(ValueError, match="calendar.*requested_end_date"):
+        PostgresDailyBarReader(connection).fetch_backtest_prices(
+            ("000001.SZ",), "2024-01-02", "2024-01-02", 2, "research-001"
+        )

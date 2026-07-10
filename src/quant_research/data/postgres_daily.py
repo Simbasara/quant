@@ -166,6 +166,11 @@ class PostgresDailyBarReader:
                 "not enough trading days after requested_end_date "
                 f"for max_horizon={max_horizon}: got {len(calendar_buffer)} days"
             )
+        if calendar_buffer[0] != requested_end_date:
+            raise ValueError(
+                "calendar must begin with requested_end_date "
+                f"{requested_end_date!r}: got {calendar_buffer[0]!r}"
+            )
 
         buffer_end_date = calendar_buffer[max_horizon]
         rows = self.fetch_daily_bars(normalized_asset_ids, start_date, buffer_end_date)

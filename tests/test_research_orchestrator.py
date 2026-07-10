@@ -552,9 +552,16 @@ def test_orchestrator_passes_postgres_factor_input_artifact_to_python_factor_age
             [
                 make_daily_row(
                     ts_code="000001.SZ",
+                    trade_date="20241231",
                     open=Decimal("10.00"),
                     close=Decimal("10.50"),
-                )
+                ),
+                make_daily_row(
+                    ts_code="000001.SZ",
+                    trade_date="20250129",
+                    open=Decimal("10.50"),
+                    close=Decimal("11.00"),
+                ),
             ],
         ]
     )
@@ -586,6 +593,12 @@ def test_orchestrator_passes_postgres_factor_input_artifact_to_python_factor_age
         factor_input = json.loads(Path(result.artifact_paths["factor_input"]).read_text())
         assert factor_input["source"] == "postgres.fact_stock_daily"
         assert factor_input["rows"][0]["asset_id"] == "000001.SZ"
+
+        backtest_prices = json.loads(Path(result.artifact_paths["backtest_prices"]).read_text())
+        assert backtest_prices["requested_end_date"] == "2024-12-31"
+        assert backtest_prices["buffer_end_date"] == "2025-01-29"
+        assert backtest_prices["calendar_dates"] == ["2024-01-01", "2024-12-31", "2025-01-29"]
+        assert [row["date"] for row in backtest_prices["rows"]] == ["2024-12-31", "2025-01-29"]
 
         factor_values = json.loads(Path(result.artifact_paths["factor_values"]).read_text())
         assert factor_values["rows"][0]["factor_name"] == "close_to_open_return"

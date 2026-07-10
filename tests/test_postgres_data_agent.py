@@ -342,3 +342,34 @@ def test_postgres_data_agent_emits_backtest_prices_with_forward_buffer():
     assert result.artifacts["factor_input"]["rows"][0]["date"] == "2024-01-02"
     assert result.artifacts["backtest_prices"].requested_end_date == "2024-01-02"
     assert result.artifacts["backtest_prices"].buffer_end_date == "2024-01-03"
+
+
+def test_postgres_data_agent_blocks_when_calendar_omits_requested_end_date():
+    config = valid_config().from_dict(
+        {
+            **valid_config().to_dict(),
+            "universe": {"type": "asset", "value": "000001.SZ"},
+            "start_date": "2024-01-02",
+            "end_date": "2024-01-02",
+            "forward_returns": [1],
+        }
+    )
+    connection = FakeConnection(
+        result_queue=[
+            [make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0"))],
+            [{"trade_date": "20240103"}, {"trade_date": "20240104"}],
+            [
+                make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
+                make_daily_row(ts_code="000001.SZ", trade_date="20240103", close=Decimal("11.0")),
+            ],
+        ]
+    )
+
+    result = PostgresDataAgent(
+        database_url="postgresql://test",
+        connection_factory=FakeConnectionFactory(connection),
+    ).run(make_context(config))
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].field == "data.postgres"
+    assert "calendar must begin with requested_end_date" in result.issues[0].message
