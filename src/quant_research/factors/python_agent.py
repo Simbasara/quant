@@ -21,16 +21,6 @@ class PythonFactorAgent(BaseAgent):
         module_name = context.config.factor.get("module")
         function_name = context.config.factor.get("function")
         factor_name = str(function_name) if isinstance(function_name, str) and function_name else "python_factor"
-        execution_context = FactorExecutionContext(
-            research_id=context.research_id,
-            start_date=context.config.start_date,
-            end_date=context.config.end_date,
-            frequency=context.config.frequency,
-            factor_name=factor_name,
-            module=str(module_name) if isinstance(module_name, str) else "",
-            function=str(function_name) if isinstance(function_name, str) else "",
-        )
-
         load_result = self.loader.load(module_name, function_name)
         if load_result.has_blockers or load_result.callable is None:
             return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=load_result.issues)
@@ -51,30 +41,86 @@ class PythonFactorAgent(BaseAgent):
                 issues=(_blocker("factor.parameters", "factor.parameters must be a dict"),),
             )
 
-        try:
-            output_rows = load_result.callable(
-                rows=resolved_bundle.rows_as_dicts(),
-                parameters=dict(raw_parameters),
-                context=execution_context,
+        all_rows = resolved_bundle.rows_as_dicts()
+        evaluation_dates = sorted(
+            {
+                row.get("date")
+                for row in all_rows
+                if isinstance(row.get("date"), str)
+                and str(context.config.start_date) <= row.get("date") <= str(context.config.end_date)
+            }
+        )
+        output_rows = []
+        for evaluation_date in evaluation_dates:
+            date_context = FactorExecutionContext(
+                research_id=context.research_id,
+                start_date=context.config.start_date,
+                end_date=context.config.end_date,
+                frequency=context.config.frequency,
+                factor_name=factor_name,
+                module=str(module_name) if isinstance(module_name, str) else "",
+                function=str(function_name) if isinstance(function_name, str) else "",
+                evaluation_date=evaluation_date,
             )
-        except Exception as error:
-            return AgentResult(
-                stage=self.name,
-                status=AgentStatus.BLOCKED,
-                issues=(
-                    _blocker(
-                        "factor.execution",
-                        f"factor function raised {error.__class__.__name__}: {error}",
+            prefix_rows = [
+                row
+                for row in all_rows
+                if isinstance(row.get("date"), str) and row["date"] <= evaluation_date
+            ]
+            try:
+                daily_rows = load_result.callable(
+                    rows=prefix_rows,
+                    parameters=dict(raw_parameters),
+                    context=date_context,
+                )
+            except Exception as error:
+                return AgentResult(
+                    stage=self.name,
+                    status=AgentStatus.BLOCKED,
+                    issues=(
+                        _blocker(
+                            "factor.execution",
+                            f"factor function raised {error.__class__.__name__}: {error}",
+                        ),
                     ),
-                ),
-            )
+                )
 
-        if not isinstance(output_rows, list):
-            return AgentResult(
-                stage=self.name,
-                status=AgentStatus.BLOCKED,
-                issues=(_blocker("factor.output", "factor function output must be a list of row dicts"),),
-            )
+            if not isinstance(daily_rows, list):
+                return AgentResult(
+                    stage=self.name,
+                    status=AgentStatus.BLOCKED,
+                    issues=(_blocker("factor.output", "factor function output must be a list of row dicts"),),
+                )
+
+            for row in daily_rows:
+                if not isinstance(row, Mapping):
+                    return AgentResult(
+                        stage=self.name,
+                        status=AgentStatus.BLOCKED,
+                        issues=(_blocker("factor.output", "factor function output must be a list of row dicts"),),
+                    )
+                if row.get("date") != evaluation_date:
+                    return AgentResult(
+                        stage=self.name,
+                        status=AgentStatus.BLOCKED,
+                        issues=(
+                            _blocker(
+                                "factor.output.date",
+                                f"factor output date {row.get('date')!r} must equal evaluation_date {evaluation_date!r}",
+                            ),
+                        ),
+                    )
+                metadata = row.get("metadata") if isinstance(row.get("metadata"), Mapping) else {}
+                output_rows.append(
+                    {
+                        **row,
+                        "metadata": {
+                            **dict(metadata),
+                            "execution_mode": "point_in_time_prefix",
+                            "evaluation_date": evaluation_date,
+                        },
+                    }
+                )
 
         artifact = FactorValueSchema.from_dict(
             {"schema_version": "1.0", "research_id": context.research_id, "rows": output_rows}

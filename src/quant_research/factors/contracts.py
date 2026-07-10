@@ -36,6 +36,7 @@ class FactorExecutionContext:
     factor_name: str
     module: str
     function: str
+    evaluation_date: str = ""
 
     def to_dict(self) -> dict[str, str]:
         return {
@@ -46,6 +47,7 @@ class FactorExecutionContext:
             "factor_name": self.factor_name,
             "module": self.module,
             "function": self.function,
+            "evaluation_date": self.evaluation_date,
         }
 
 

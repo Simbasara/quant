@@ -25,6 +25,7 @@ def test_factor_execution_context_is_serializable_and_frozen():
         "factor_name": "close_to_open_return",
         "module": "tests.fixtures.sample_factors",
         "function": "close_to_open_return",
+        "evaluation_date": "",
     }
 
     try:

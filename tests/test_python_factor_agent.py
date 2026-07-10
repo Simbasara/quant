@@ -8,6 +8,7 @@ from quant_research.factors import FactorExecutionContext, FactorInputBundle, Py
 from quant_research.factors.loader import FactorFunctionLoadResult
 from quant_research.orchestration import AgentContext, AgentStatus
 from quant_research.schemas import FactorValueSchema, Severity
+from tests.fixtures import sample_factors
 from tests.fixtures.sample_factors import bad_shape_factor, close_to_open_return, missing_field_factor
 from tests.test_research_orchestrator import valid_config
 
@@ -52,6 +53,7 @@ def test_factor_context_returns_expected_context():
         "factor_name": "close_to_open_return",
         "module": "tests.fixtures.sample_factors",
         "function": "close_to_open_return",
+        "evaluation_date": "",
     }
 
 
@@ -398,3 +400,39 @@ def test_python_factor_agent_blocks_mixed_metadata_key_types_for_sorted_json():
 
     assert result.status == AgentStatus.BLOCKED
     assert result.issues[0].field == "factor_values.serialization"
+
+
+def multi_date_rows():
+    return [
+        {"date": "2024-01-02", "asset_id": "000001.SZ", "open": 10.0, "close": 11.0},
+        {"date": "2024-01-03", "asset_id": "000001.SZ", "open": 11.0, "close": 10.0},
+    ]
+
+
+def test_python_factor_agent_executes_with_point_in_time_prefix_rows():
+    sample_factors.CALL_COUNTS.clear()
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(
+            input_bundle=FactorInputBundle(rows=multi_date_rows()),
+            loader=_InjectedLoader(sample_factors.point_in_time_close_to_open),
+        ).run(agent_context(tmpdir, function="point_in_time_close_to_open"))
+
+    assert result.status == AgentStatus.PASSED
+    assert sample_factors.CALL_COUNTS == [
+        {"evaluation_date": "2024-01-02", "row_dates": ["2024-01-02"]},
+        {"evaluation_date": "2024-01-03", "row_dates": ["2024-01-02", "2024-01-03"]},
+    ]
+    assert [row.date for row in result.artifacts["factor_values"].rows] == ["2024-01-02", "2024-01-03"]
+    assert all(row.metadata["execution_mode"] == "point_in_time_prefix" for row in result.artifacts["factor_values"].rows)
+
+
+def test_python_factor_agent_blocks_future_output_date():
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(
+            input_bundle=FactorInputBundle(rows=multi_date_rows()[:1]),
+            loader=_InjectedLoader(sample_factors.future_date_factor),
+        ).run(agent_context(tmpdir, function="future_date_factor"))
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].field == "factor.output.date"
+    assert "evaluation_date" in result.issues[0].message

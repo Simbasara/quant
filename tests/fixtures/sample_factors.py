@@ -39,3 +39,35 @@ def bad_shape_factor(*, rows, parameters, context):
 
 
 NOT_CALLABLE = "not callable"
+
+
+CALL_COUNTS = []
+
+
+def point_in_time_close_to_open(*, rows, parameters, context):
+    del parameters
+    CALL_COUNTS.append({"evaluation_date": context.evaluation_date, "row_dates": sorted({row["date"] for row in rows})})
+    return [
+        {
+            "date": row["date"],
+            "asset_id": row["asset_id"],
+            "factor_name": context.factor_name,
+            "factor_value": round(row["close"] / row["open"] - 1.0, 10),
+            "metadata": {"source": "point_in_time_fixture"},
+        }
+        for row in rows
+        if row["date"] == context.evaluation_date
+    ]
+
+
+def future_date_factor(*, rows, parameters, context):
+    del rows, parameters
+    return [
+        {
+            "date": "2024-01-03",
+            "asset_id": "000001.SZ",
+            "factor_name": context.factor_name,
+            "factor_value": 1.0,
+            "metadata": {},
+        }
+    ]
