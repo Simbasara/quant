@@ -2,6 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
 
+import pytest
 from psycopg.rows import dict_row
 
 from quant_research.data import PostgresDailyBarReader, normalize_daily_bar_row
@@ -138,3 +139,33 @@ class PostgresDailyBarReaderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_fetch_backtest_prices_extends_to_trading_day_buffer():
+    rows = [
+        make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
+        make_daily_row(ts_code="000001.SZ", trade_date="20240103", close=Decimal("11.0")),
+        make_daily_row(ts_code="000001.SZ", trade_date="20240104", close=Decimal("12.0")),
+    ]
+    connection = RecordingConnection(result_queue=[[{"trade_date": "20240102"}, {"trade_date": "20240103"}, {"trade_date": "20240104"}], rows])
+
+    result = PostgresDailyBarReader(connection).fetch_backtest_prices(
+        ("000001.SZ",), "2024-01-02", "2024-01-02", 2, "research-001"
+    )
+
+    assert result["research_id"] == "research-001"
+    assert result["requested_end_date"] == "2024-01-02"
+    assert result["buffer_end_date"] == "2024-01-04"
+    assert result["max_horizon"] == 2
+    assert result["calendar_dates"] == ["2024-01-02", "2024-01-03", "2024-01-04"]
+    assert result["rows"][0]["close"] == 10.0
+    assert set(result["rows"][0]) == {"date", "asset_id", "close", "source", "sync_batch_id"}
+
+
+def test_fetch_backtest_prices_rejects_missing_buffer_calendar():
+    connection = RecordingConnection(result_queue=[[{"trade_date": "20240102"}], []])
+
+    with pytest.raises(ValueError, match="not enough trading days"):
+        PostgresDailyBarReader(connection).fetch_backtest_prices(
+            ("000001.SZ",), "2024-01-02", "2024-01-02", 2, "research-001"
+        )

@@ -36,6 +36,15 @@ WHERE trade_date >= %(start_date)s
 ORDER BY trade_date, ts_code
 """
 
+BACKTEST_CALENDAR_SQL = """
+SELECT DISTINCT trade_date
+FROM fact_stock_daily
+WHERE trade_date >= %(start_date)s
+  AND ts_code = ANY(%(asset_ids)s)
+ORDER BY trade_date
+LIMIT %(limit)s
+"""
+
 
 def _parse_tushare_date(value: str) -> date:
     if not isinstance(value, str) or len(value) != 8 or not value.isdigit():
@@ -93,6 +102,17 @@ def normalize_daily_bar_row(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def normalize_backtest_price_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    daily = normalize_daily_bar_row(row) if "ts_code" in row else row
+    return {
+        "date": daily["date"],
+        "asset_id": daily["asset_id"],
+        "close": daily["close"],
+        "source": daily["source"],
+        "sync_batch_id": daily["sync_batch_id"],
+    }
+
+
 class PostgresDailyBarReader:
     def __init__(self, connection: Any):
         self.connection = connection
@@ -112,3 +132,57 @@ class PostgresDailyBarReader:
             cursor.execute(DAILY_BAR_SQL, params)
             rows = cursor.fetchall()
         return [normalize_daily_bar_row(row) for row in rows]
+
+    def fetch_backtest_prices(
+        self,
+        asset_ids: Iterable[str],
+        start_date: str,
+        requested_end_date: str,
+        max_horizon: int,
+        research_id: str,
+    ) -> dict[str, Any]:
+        if isinstance(max_horizon, bool) or not isinstance(max_horizon, int) or max_horizon < 1:
+            raise ValueError(f"max_horizon must be a positive integer: {max_horizon!r}")
+
+        normalized_asset_ids = list(asset_ids)
+        _iso_to_tushare_date(start_date)
+        requested_end_tushare = _iso_to_tushare_date(requested_end_date)
+        calendar_limit = max_horizon + 1
+
+        with self.connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(
+                BACKTEST_CALENDAR_SQL,
+                {
+                    "asset_ids": normalized_asset_ids,
+                    "start_date": requested_end_tushare,
+                    "limit": calendar_limit,
+                },
+            )
+            calendar_buffer_rows = cursor.fetchall()
+
+        calendar_buffer = [_parse_tushare_date(row["trade_date"]).isoformat() for row in calendar_buffer_rows]
+        if len(calendar_buffer) < calendar_limit:
+            raise ValueError(
+                "not enough trading days after requested_end_date "
+                f"for max_horizon={max_horizon}: got {len(calendar_buffer)} days"
+            )
+
+        buffer_end_date = calendar_buffer[max_horizon]
+        rows = self.fetch_daily_bars(normalized_asset_ids, start_date, buffer_end_date)
+        calendar_dates = sorted({row["date"] for row in rows})
+        if start_date not in calendar_dates:
+            calendar_dates.insert(0, start_date)
+        if buffer_end_date not in calendar_dates:
+            calendar_dates.append(buffer_end_date)
+        calendar_dates = sorted(set(calendar_dates))
+
+        return {
+            "schema_version": "1.0",
+            "research_id": research_id,
+            "start_date": start_date,
+            "requested_end_date": requested_end_date,
+            "buffer_end_date": buffer_end_date,
+            "max_horizon": max_horizon,
+            "calendar_dates": calendar_dates,
+            "rows": [normalize_backtest_price_row(row) for row in rows],
+        }

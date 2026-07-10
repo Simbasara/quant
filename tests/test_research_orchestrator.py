@@ -525,7 +525,37 @@ def test_orchestrator_passes_postgres_factor_input_artifact_to_python_factor_age
                     open=Decimal("10.00"),
                     close=Decimal("10.50"),
                 )
-            ]
+            ],
+            [
+                {"trade_date": "20241231"},
+                {"trade_date": "20250102"},
+                {"trade_date": "20250103"},
+                {"trade_date": "20250106"},
+                {"trade_date": "20250107"},
+                {"trade_date": "20250108"},
+                {"trade_date": "20250109"},
+                {"trade_date": "20250110"},
+                {"trade_date": "20250113"},
+                {"trade_date": "20250114"},
+                {"trade_date": "20250115"},
+                {"trade_date": "20250116"},
+                {"trade_date": "20250117"},
+                {"trade_date": "20250120"},
+                {"trade_date": "20250121"},
+                {"trade_date": "20250122"},
+                {"trade_date": "20250123"},
+                {"trade_date": "20250124"},
+                {"trade_date": "20250127"},
+                {"trade_date": "20250128"},
+                {"trade_date": "20250129"},
+            ],
+            [
+                make_daily_row(
+                    ts_code="000001.SZ",
+                    open=Decimal("10.00"),
+                    close=Decimal("10.50"),
+                )
+            ],
         ]
     )
 
@@ -544,6 +574,7 @@ def test_orchestrator_passes_postgres_factor_input_artifact_to_python_factor_age
             "research_config",
             "data_quality",
             "factor_input",
+            "backtest_prices",
             "factor_values",
             "lookahead_report",
             "backtest_result",
@@ -561,8 +592,20 @@ def test_orchestrator_passes_postgres_factor_input_artifact_to_python_factor_age
         assert factor_values["rows"][0]["factor_value"] == 0.05
         assert factor_values["rows"][0]["metadata"]["source"] == "python_factor_agent_fixture"
 
-    assert len(connection.executed) == 1
+    assert len(connection.executed) == 3
     assert "FROM fact_stock_daily" in connection.executed[0][0]
+    assert "SELECT DISTINCT trade_date" in connection.executed[1][0]
+    assert connection.executed[1][1] == {
+        "asset_ids": ["000001.SZ"],
+        "start_date": "20241231",
+        "limit": 21,
+    }
+    assert "FROM fact_stock_daily" in connection.executed[2][0]
+    assert connection.executed[2][1] == {
+        "asset_ids": ["000001.SZ"],
+        "start_date": "20240101",
+        "end_date": "20250129",
+    }
 
 
 def test_orchestrator_blocks_python_factor_mixed_metadata_key_types_before_artifact_write():

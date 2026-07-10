@@ -1,4 +1,5 @@
 from pathlib import Path
+from decimal import Decimal
 
 from quant_research.agents import PostgresDataAgent
 from quant_research.orchestration.protocols import AgentContext, AgentStatus
@@ -80,22 +81,37 @@ def test_explicit_empty_database_url_blocks_even_when_environment_is_set(monkeyp
 
 def test_asset_universe_happy_path_reads_daily_rows_and_returns_factor_input():
     config = valid_config().from_dict(
-        {**valid_config().to_dict(), "universe": {"type": "asset", "value": "000001.SZ"}}
+        {
+            **valid_config().to_dict(),
+            "universe": {"type": "asset", "value": "000001.SZ"},
+            "start_date": "2024-01-02",
+            "end_date": "2024-01-02",
+            "forward_returns": [1],
+        }
     )
-    connection = FakeConnection(result_queue=[[make_daily_row()]])
+    connection = FakeConnection(
+        result_queue=[
+            [make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0"))],
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
+            [
+                make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
+                make_daily_row(ts_code="000001.SZ", trade_date="20240103", close=Decimal("11.0")),
+            ],
+        ]
+    )
     factory = FakeConnectionFactory(connection)
 
     result = PostgresDataAgent("postgresql://test/db", connection_factory=factory).run(make_context(config))
 
     assert factory.urls == ["postgresql://test/db"]
     assert result.status == AgentStatus.PASSED
-    assert len(connection.executed) == 1
+    assert len(connection.executed) == 3
     sql, params = connection.executed[0]
     assert "FROM fact_stock_daily" in sql
     assert params["asset_ids"] == ["000001.SZ"]
     assert connection.commits == 0
 
-    assert set(result.artifacts) == {"data_quality", "factor_input"}
+    assert set(result.artifacts) == {"data_quality", "factor_input", "backtest_prices"}
     factor_input = result.artifacts["factor_input"]
     assert factor_input["rows"][0]["asset_id"] == "000001.SZ"
     assert factor_input["source"] == "postgres.fact_stock_daily"
@@ -111,9 +127,24 @@ def test_asset_universe_happy_path_reads_daily_rows_and_returns_factor_input():
 
 def test_connection_lifecycle_does_not_use_context_manager_or_commit_and_closes():
     config = valid_config().from_dict(
-        {**valid_config().to_dict(), "universe": {"type": "asset", "value": "000001.SZ"}}
+        {
+            **valid_config().to_dict(),
+            "universe": {"type": "asset", "value": "000001.SZ"},
+            "start_date": "2024-01-02",
+            "end_date": "2024-01-02",
+            "forward_returns": [1],
+        }
     )
-    connection = LifecycleRecordingConnection(result_queue=[[make_daily_row()]])
+    connection = LifecycleRecordingConnection(
+        result_queue=[
+            [make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0"))],
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
+            [
+                make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
+                make_daily_row(ts_code="000001.SZ", trade_date="20240103", close=Decimal("11.0")),
+            ],
+        ]
+    )
 
     result = PostgresDataAgent(
         "postgresql://test/db",
@@ -147,18 +178,38 @@ def test_query_failure_is_preserved_when_close_also_fails():
 def test_index_universe_happy_path_preserves_warning_in_issues_and_quality_checks():
     index_rows = [{"con_code": "000001.SZ"}, {"con_code": "000002.SZ"}]
     daily_rows = [
-        make_daily_row(ts_code="000001.SZ"),
-        make_daily_row(ts_code="000002.SZ"),
+        make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
+        make_daily_row(ts_code="000002.SZ", trade_date="20240102", close=Decimal("20.0")),
     ]
-    connection = FakeConnection(result_queue=[index_rows, daily_rows])
+    connection = FakeConnection(
+        result_queue=[
+            index_rows,
+            daily_rows,
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
+            [
+                make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
+                make_daily_row(ts_code="000002.SZ", trade_date="20240102", close=Decimal("20.0")),
+                make_daily_row(ts_code="000001.SZ", trade_date="20240103", close=Decimal("11.0")),
+                make_daily_row(ts_code="000002.SZ", trade_date="20240103", close=Decimal("21.0")),
+            ],
+        ]
+    )
+    config = valid_config().from_dict(
+        {
+            **valid_config().to_dict(),
+            "start_date": "2024-01-02",
+            "end_date": "2024-01-02",
+            "forward_returns": [1],
+        }
+    )
 
     result = PostgresDataAgent(
         "postgresql://test/db",
         connection_factory=FakeConnectionFactory(connection),
-    ).run(make_context())
+    ).run(make_context(config))
 
     assert result.status == AgentStatus.PASSED
-    assert len(connection.executed) == 2
+    assert len(connection.executed) == 4
     assert "FROM dim_index_weight" in connection.executed[0][0]
     assert "FROM fact_stock_daily" in connection.executed[1][0]
 
@@ -177,13 +228,33 @@ def test_index_universe_happy_path_preserves_warning_in_issues_and_quality_check
 
 def test_low_coverage_quality_warning_is_returned_as_agent_issue():
     index_rows = [{"con_code": "000001.SZ"}, {"con_code": "000002.SZ"}]
-    daily_rows = [make_daily_row(ts_code="000001.SZ")]
-    connection = FakeConnection(result_queue=[index_rows, daily_rows])
+    daily_rows = [make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0"))]
+    connection = FakeConnection(
+        result_queue=[
+            index_rows,
+            daily_rows,
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
+            [
+                make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
+                make_daily_row(ts_code="000002.SZ", trade_date="20240102", close=Decimal("20.0")),
+                make_daily_row(ts_code="000001.SZ", trade_date="20240103", close=Decimal("11.0")),
+                make_daily_row(ts_code="000002.SZ", trade_date="20240103", close=Decimal("21.0")),
+            ],
+        ]
+    )
+    config = valid_config().from_dict(
+        {
+            **valid_config().to_dict(),
+            "start_date": "2024-01-02",
+            "end_date": "2024-01-02",
+            "forward_returns": [1],
+        }
+    )
 
     result = PostgresDataAgent(
         "postgresql://test/db",
         connection_factory=FakeConnectionFactory(connection),
-    ).run(make_context())
+    ).run(make_context(config))
 
     assert result.status == AgentStatus.PASSED
     warning_fields = {issue.field for issue in result.issues if issue.severity == Severity.WARNING}
@@ -209,9 +280,21 @@ def test_empty_index_universe_blocks_without_daily_reader():
 
 def test_empty_daily_rows_block_with_data_quality_issue():
     config = valid_config().from_dict(
-        {**valid_config().to_dict(), "universe": {"type": "asset", "value": "000001.SZ"}}
+        {
+            **valid_config().to_dict(),
+            "universe": {"type": "asset", "value": "000001.SZ"},
+            "start_date": "2024-01-02",
+            "end_date": "2024-01-02",
+            "forward_returns": [1],
+        }
     )
-    connection = FakeConnection(result_queue=[[]])
+    connection = FakeConnection(
+        result_queue=[
+            [],
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
+            [],
+        ]
+    )
 
     result = PostgresDataAgent(
         "postgresql://test/db",
@@ -228,3 +311,34 @@ def test_postgres_data_agent_is_exported():
     from quant_research.agents import PostgresDataAgent as ExportedPostgresDataAgent
 
     assert ExportedPostgresDataAgent is PostgresDataAgent
+
+
+def test_postgres_data_agent_emits_backtest_prices_with_forward_buffer():
+    config = valid_config().from_dict(
+        {
+            **valid_config().to_dict(),
+            "universe": {"type": "asset", "value": "000001.SZ"},
+            "start_date": "2024-01-02",
+            "end_date": "2024-01-02",
+            "forward_returns": [1],
+        }
+    )
+    connection = FakeConnection(
+        result_queue=[
+            [make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0"))],
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
+            [
+                make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
+                make_daily_row(ts_code="000001.SZ", trade_date="20240103", close=Decimal("11.0")),
+            ],
+        ]
+    )
+    result = PostgresDataAgent(database_url="postgresql://test", connection_factory=FakeConnectionFactory(connection)).run(
+        make_context(config)
+    )
+
+    assert result.status == AgentStatus.PASSED
+    assert "backtest_prices" in result.artifacts
+    assert result.artifacts["factor_input"]["rows"][0]["date"] == "2024-01-02"
+    assert result.artifacts["backtest_prices"].requested_end_date == "2024-01-02"
+    assert result.artifacts["backtest_prices"].buffer_end_date == "2024-01-03"

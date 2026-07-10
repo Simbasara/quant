@@ -14,7 +14,7 @@ from quant_research.data import (
 )
 from quant_research.factors import FactorInputBundle
 from quant_research.orchestration.protocols import AgentContext, AgentResult, AgentStatus, BaseAgent
-from quant_research.schemas import DataQualityCheck, Severity, ValidationIssue
+from quant_research.schemas import BacktestPriceSchema, DataQualityCheck, Severity, ValidationIssue
 
 
 class PostgresDataAgent(BaseAgent):
@@ -56,10 +56,18 @@ class PostgresDataAgent(BaseAgent):
                         issues=resolution.issues,
                     )
                 else:
-                    rows = PostgresDailyBarReader(connection).fetch_daily_bars(
+                    reader = PostgresDailyBarReader(connection)
+                    rows = reader.fetch_daily_bars(
                         resolution.asset_ids,
                         str(context.config.start_date),
                         str(context.config.end_date),
+                    )
+                    backtest_prices_payload = reader.fetch_backtest_prices(
+                        resolution.asset_ids,
+                        str(context.config.start_date),
+                        str(context.config.end_date),
+                        max(context.config.forward_returns),
+                        context.research_id,
                     )
             except Exception as exc:
                 close_error = _close_connection(connection)
@@ -119,6 +127,23 @@ class PostgresDataAgent(BaseAgent):
                 issues=quality_blockers,
             )
 
+        backtest_prices = BacktestPriceSchema.from_dict(backtest_prices_payload)
+        backtest_price_validation = backtest_prices.validate()
+        if backtest_price_validation.has_blockers:
+            first_issue = backtest_price_validation.issues[0]
+            return AgentResult(
+                stage=self.name,
+                status=AgentStatus.BLOCKED,
+                artifacts={"data_quality": quality},
+                issues=(
+                    ValidationIssue(
+                        field=f"backtest_prices.{first_issue.field}",
+                        severity=Severity.BLOCKER,
+                        message=first_issue.message,
+                    ),
+                ),
+            )
+
         bundle = FactorInputBundle(
             rows=rows,
             source="postgres.fact_stock_daily",
@@ -134,7 +159,11 @@ class PostgresDataAgent(BaseAgent):
         return AgentResult(
             stage=self.name,
             status=AgentStatus.PASSED,
-            artifacts={"data_quality": quality, "factor_input": bundle.to_dict()},
+            artifacts={
+                "data_quality": quality,
+                "factor_input": bundle.to_dict(),
+                "backtest_prices": backtest_prices,
+            },
             issues=(
                 tuple(issue for issue in resolution.issues if issue.severity != Severity.BLOCKER)
                 + _quality_warning_issues(quality.checks)
