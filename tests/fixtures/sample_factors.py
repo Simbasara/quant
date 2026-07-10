@@ -71,3 +71,16 @@ def future_date_factor(*, rows, parameters, context):
             "metadata": {},
         }
     ]
+
+
+def invalid_metadata_factor(*, rows, parameters, context):
+    del rows, parameters
+    return [
+        {
+            "date": context.evaluation_date,
+            "asset_id": "000001.SZ",
+            "factor_name": context.factor_name,
+            "factor_value": 1.0,
+            "metadata": [],
+        }
+    ]

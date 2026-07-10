@@ -330,6 +330,7 @@ def test_python_factor_agent_blocks_invalid_return_shape():
     assert result.status == AgentStatus.BLOCKED
     assert result.issues[0].field == "factor.output"
     assert "list" in result.issues[0].message
+    assert "evaluation_date '2024-01-02'" in result.issues[0].message
 
 
 def test_python_factor_agent_blocks_callable_exception():
@@ -343,6 +344,7 @@ def test_python_factor_agent_blocks_callable_exception():
     assert result.status == AgentStatus.BLOCKED
     assert result.issues[0].field == "factor.execution"
     assert "KeyError" in result.issues[0].message
+    assert "evaluation_date '2024-01-02'" in result.issues[0].message
 
 
 def test_python_factor_agent_blocks_schema_invalid_rows():
@@ -436,3 +438,36 @@ def test_python_factor_agent_blocks_future_output_date():
     assert result.status == AgentStatus.BLOCKED
     assert result.issues[0].field == "factor.output.date"
     assert "evaluation_date" in result.issues[0].message
+
+
+def test_python_factor_agent_blocks_invalid_factor_output_metadata():
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(
+            input_bundle=FactorInputBundle(rows=sample_rows()),
+            loader=_InjectedLoader(sample_factors.invalid_metadata_factor),
+        ).run(agent_context(tmpdir, function="invalid_metadata_factor"))
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].field == "factor_values.rows[0].metadata"
+
+
+def test_python_factor_agent_blocks_non_string_input_date():
+    rows = [{"date": 20240102, "asset_id": "000001.SZ", "open": 10.0, "close": 11.0}]
+
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(input_bundle=FactorInputBundle(rows=rows)).run(agent_context(tmpdir))
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].field == "factor.input.rows.0.date"
+    assert "ISO date" in result.issues[0].message
+
+
+def test_python_factor_agent_blocks_invalid_iso_input_date():
+    rows = [{"date": "2024-02-30", "asset_id": "000001.SZ", "open": 10.0, "close": 11.0}]
+
+    with TemporaryDirectory() as tmpdir:
+        result = PythonFactorAgent(input_bundle=FactorInputBundle(rows=rows)).run(agent_context(tmpdir))
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].field == "factor.input.rows.0.date"
+    assert "ISO date" in result.issues[0].message

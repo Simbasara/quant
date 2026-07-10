@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date
 import json
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from quant_research.factors.contracts import FactorExecutionContext, FactorInput
 from quant_research.factors.loader import FactorFunctionLoader
 from quant_research.orchestration import AgentContext, AgentResult, AgentStatus, BaseAgent
 from quant_research.schemas import FactorValueSchema, Severity, ValidationIssue
+from quant_research.schemas.common import parse_iso_date
 
 
 class PythonFactorAgent(BaseAgent):
@@ -42,16 +44,22 @@ class PythonFactorAgent(BaseAgent):
             )
 
         all_rows = resolved_bundle.rows_as_dicts()
+        input_dates, input_date_issue = self._validated_input_dates(all_rows)
+        if input_date_issue is not None:
+            return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=(input_date_issue,))
+
+        research_start = date.fromisoformat(str(context.config.start_date))
+        research_end = date.fromisoformat(str(context.config.end_date))
         evaluation_dates = sorted(
             {
-                row.get("date")
-                for row in all_rows
-                if isinstance(row.get("date"), str)
-                and str(context.config.start_date) <= row.get("date") <= str(context.config.end_date)
+                input_date
+                for input_date in input_dates
+                if research_start <= input_date <= research_end
             }
         )
         output_rows = []
         for evaluation_date in evaluation_dates:
+            evaluation_date_value = evaluation_date.isoformat()
             date_context = FactorExecutionContext(
                 research_id=context.research_id,
                 start_date=context.config.start_date,
@@ -60,12 +68,12 @@ class PythonFactorAgent(BaseAgent):
                 factor_name=factor_name,
                 module=str(module_name) if isinstance(module_name, str) else "",
                 function=str(function_name) if isinstance(function_name, str) else "",
-                evaluation_date=evaluation_date,
+                evaluation_date=evaluation_date_value,
             )
             prefix_rows = [
                 row
-                for row in all_rows
-                if isinstance(row.get("date"), str) and row["date"] <= evaluation_date
+                for row, input_date in zip(all_rows, input_dates, strict=True)
+                if input_date <= evaluation_date
             ]
             try:
                 daily_rows = load_result.callable(
@@ -80,7 +88,8 @@ class PythonFactorAgent(BaseAgent):
                     issues=(
                         _blocker(
                             "factor.execution",
-                            f"factor function raised {error.__class__.__name__}: {error}",
+                            "factor function at evaluation_date "
+                            f"{evaluation_date_value!r} raised {error.__class__.__name__}: {error}",
                         ),
                     ),
                 )
@@ -89,7 +98,13 @@ class PythonFactorAgent(BaseAgent):
                 return AgentResult(
                     stage=self.name,
                     status=AgentStatus.BLOCKED,
-                    issues=(_blocker("factor.output", "factor function output must be a list of row dicts"),),
+                    issues=(
+                        _blocker(
+                            "factor.output",
+                            "factor function output at evaluation_date "
+                            f"{evaluation_date_value!r} must be a list of row dicts",
+                        ),
+                    ),
                 )
 
             for row in daily_rows:
@@ -97,30 +112,35 @@ class PythonFactorAgent(BaseAgent):
                     return AgentResult(
                         stage=self.name,
                         status=AgentStatus.BLOCKED,
-                        issues=(_blocker("factor.output", "factor function output must be a list of row dicts"),),
+                        issues=(
+                            _blocker(
+                                "factor.output",
+                                "factor function output at evaluation_date "
+                                f"{evaluation_date_value!r} must be a list of row dicts",
+                            ),
+                        ),
                     )
-                if row.get("date") != evaluation_date:
+                if row.get("date") != evaluation_date_value:
                     return AgentResult(
                         stage=self.name,
                         status=AgentStatus.BLOCKED,
                         issues=(
                             _blocker(
                                 "factor.output.date",
-                                f"factor output date {row.get('date')!r} must equal evaluation_date {evaluation_date!r}",
+                                "factor output date "
+                                f"{row.get('date')!r} must equal evaluation_date {evaluation_date_value!r}",
                             ),
                         ),
                     )
-                metadata = row.get("metadata") if isinstance(row.get("metadata"), Mapping) else {}
-                output_rows.append(
-                    {
-                        **row,
-                        "metadata": {
-                            **dict(metadata),
-                            "execution_mode": "point_in_time_prefix",
-                            "evaluation_date": evaluation_date,
-                        },
+                output_row = dict(row)
+                metadata = row.get("metadata")
+                if isinstance(metadata, Mapping):
+                    output_row["metadata"] = {
+                        **dict(metadata),
+                        "execution_mode": "point_in_time_prefix",
+                        "evaluation_date": evaluation_date_value,
                     }
-                )
+                output_rows.append(output_row)
 
         artifact = FactorValueSchema.from_dict(
             {"schema_version": "1.0", "research_id": context.research_id, "rows": output_rows}
@@ -219,6 +239,24 @@ class PythonFactorAgent(BaseAgent):
                     f"input row {row_index} contains reserved leakage field {field_name!r}",
                 )
         return None
+
+    def _validated_input_dates(self, rows: list[dict]) -> tuple[list[date], ValidationIssue | None]:
+        parsed_dates = []
+        for row_index, row in enumerate(rows):
+            field_name = f"factor.input.rows.{row_index}.date"
+            raw_date = row.get("date")
+            if not isinstance(raw_date, str):
+                return [], _blocker(field_name, f"{field_name} must be an ISO date")
+
+            issues: list[ValidationIssue] = []
+            parsed_date = parse_iso_date(field_name, raw_date, issues)
+            if parsed_date is None:
+                return [], issues[0]
+            if raw_date != parsed_date.isoformat():
+                return [], _blocker(field_name, f"{field_name} must be an ISO date")
+            parsed_dates.append(parsed_date)
+
+        return parsed_dates, None
 
 
 def _blocker(field: str, message: str) -> ValidationIssue:
