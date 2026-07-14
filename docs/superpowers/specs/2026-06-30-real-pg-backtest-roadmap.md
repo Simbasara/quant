@@ -180,7 +180,7 @@ Acceptance:
 
 Status: completed on 2026-07-01. Verification: full test suite passed.
 
-Delivered: the real `BacktestAgent` uses `factor_input.json`, `factor_values.json`, and `backtest_prices.json` to calculate daily cross-sectional factor metrics.
+Delivered: the real `BacktestAgent` reads `factor_values.json`, `backtest_prices.json`, and `lookahead_report.json` to calculate daily cross-sectional factor metrics. The `factor_input.json` artifact remains upstream factor-generation input.
 
 Delivered calculations:
 
@@ -189,9 +189,8 @@ Delivered calculations:
 - IC mean, IC standard deviation, and ICIR.
 - Quantile group returns using configured group count.
 - Top-minus-bottom long-short returns.
-- Coverage by date and asset.
-- Missing rate by date and asset.
-- Basic turnover for top group and long-short portfolio when enough dates exist.
+- Per-date coverage.
+- Turnover for the high-minus-low and low-minus-high portfolios when enough dates exist.
 
 Explicit first-slice assumptions:
 
