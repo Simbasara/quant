@@ -9,9 +9,11 @@ from quant_research.agents.stubs import BacktestAgent as StubBacktestAgent
 from quant_research.factors import FactorInputBundle, PythonFactorAgent
 from quant_research.orchestration import AgentResult, AgentStatus, BaseAgent, ResearchOrchestrator, RunStatus
 from quant_research.schemas import (
+    BacktestPriceSchema,
     BacktestResultSchema,
     DataQualitySchema,
     FactorValueSchema,
+    LookaheadReportSchema,
     ResearchConfigSchema,
     Severity,
     ValidationIssue,
@@ -673,3 +675,123 @@ def test_orchestrator_blocks_python_factor_mixed_metadata_key_types_before_artif
         assert "factor_values.serialization" in json.dumps(result.to_dict())
         assert "factor_values" not in result.artifact_paths
         assert not (Path(tmpdir) / "research-001" / "factor_values.json").exists()
+
+
+class FixtureDataAgent(BaseAgent):
+    name = "data"
+
+    def run(self, context):
+        factor_input = FactorInputBundle(
+            rows=[
+                {"date": "2024-01-02", "asset_id": "A", "open": 8.0, "close": 10.0, "as_of_date": "2024-01-02"},
+                {"date": "2024-01-02", "asset_id": "B", "open": 9.0, "close": 10.0, "as_of_date": "2024-01-02"},
+                {"date": "2024-01-02", "asset_id": "C", "open": 10.0, "close": 10.0, "as_of_date": "2024-01-02"},
+                {"date": "2024-01-02", "asset_id": "D", "open": 11.0, "close": 10.0, "as_of_date": "2024-01-02"},
+            ],
+            research_id=context.research_id,
+        )
+        backtest_prices = BacktestPriceSchema.from_dict(
+            {
+                "schema_version": "1.0",
+                "research_id": context.research_id,
+                "start_date": "2024-01-02",
+                "requested_end_date": "2024-01-02",
+                "buffer_end_date": "2024-01-03",
+                "max_horizon": 1,
+                "calendar_dates": ["2024-01-02", "2024-01-03"],
+                "rows": [
+                    {"date": "2024-01-02", "asset_id": "A", "close": 10.0, "source": "fixture", "sync_batch_id": "batch"},
+                    {"date": "2024-01-02", "asset_id": "B", "close": 10.0, "source": "fixture", "sync_batch_id": "batch"},
+                    {"date": "2024-01-02", "asset_id": "C", "close": 10.0, "source": "fixture", "sync_batch_id": "batch"},
+                    {"date": "2024-01-02", "asset_id": "D", "close": 10.0, "source": "fixture", "sync_batch_id": "batch"},
+                    {"date": "2024-01-03", "asset_id": "A", "close": 11.0, "source": "fixture", "sync_batch_id": "batch"},
+                    {"date": "2024-01-03", "asset_id": "B", "close": 12.0, "source": "fixture", "sync_batch_id": "batch"},
+                    {"date": "2024-01-03", "asset_id": "C", "close": 13.0, "source": "fixture", "sync_batch_id": "batch"},
+                    {"date": "2024-01-03", "asset_id": "D", "close": 14.0, "source": "fixture", "sync_batch_id": "batch"},
+                ],
+            }
+        )
+        return AgentResult(
+            stage=self.name,
+            status=AgentStatus.PASSED,
+            artifacts={
+                "data_quality": DataQualitySchema.from_dict(
+                    {
+                        "schema_version": "1.0",
+                        "research_id": context.research_id,
+                        "checks": [
+                            {
+                                "check_name": "fixture",
+                                "severity": "info",
+                                "passed": True,
+                                "affected_dates": [],
+                                "affected_assets": [],
+                                "evidence": "fixture",
+                                "recommendation": "continue",
+                            }
+                        ],
+                    }
+                ),
+                "factor_input": factor_input.to_dict(),
+                "backtest_prices": backtest_prices,
+            },
+        )
+
+
+class FixtureAuditAgent(BaseAgent):
+    name = "audit"
+
+    def run(self, context):
+        return AgentResult(
+            stage=self.name,
+            status=AgentStatus.PASSED,
+            artifacts={
+                "lookahead_report": LookaheadReportSchema.from_dict(
+                    {
+                        "schema_version": "1.0",
+                        "research_id": context.research_id,
+                        "checks": [
+                            {
+                                "check_name": "fixture",
+                                "severity": "info",
+                                "passed": True,
+                                "affected_dates": [],
+                                "affected_assets": [],
+                                "evidence": "fixture",
+                                "recommendation": "continue",
+                            }
+                        ],
+                    }
+                )
+            },
+        )
+
+
+def test_orchestrator_writes_real_backtest_result_with_data_price_artifact():
+    config = ResearchConfigSchema.from_dict(
+        {
+            **valid_config().to_dict(),
+            "start_date": "2024-01-02",
+            "end_date": "2024-01-02",
+            "forward_returns": [1],
+            "factor": {
+                "module": "tests.fixtures.sample_factors",
+                "function": "point_in_time_close_to_open",
+                "parameters": {},
+            },
+            "rebalance": {"frequency": "1d", "groups": 2},
+        }
+    )
+    with TemporaryDirectory() as tmpdir:
+        result = ResearchOrchestrator(
+            tmpdir,
+            data_agent=FixtureDataAgent(),
+            factor_agent=PythonFactorAgent(input_bundle=None),
+            audit_agent=FixtureAuditAgent(),
+        ).run(config)
+        payload = json.loads(Path(result.artifact_paths["backtest_result"]).read_text())
+
+    assert result.status == RunStatus.COMPLETED
+    assert "stub" not in payload
+    assert payload["ic_series"]
+    assert payload["long_short_returns"]

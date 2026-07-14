@@ -58,9 +58,9 @@ The project cannot yet claim a real quantitative analysis and backtest loop, bec
 
 ## Distance to a Real PG Quantitative Loop
 
-Real PostgreSQL reads, Python factor calculation, and daily price-data lookahead checks already work. Three core implementation stages remain before the project can run a non-stub quantitative analysis loop: real cross-sectional backtesting, real statistical tests, and Markdown report generation. Explicit candidate registration is the fourth remaining stage for the complete first-stage MVP.
+Real PostgreSQL reads, Python factor calculation, daily price-data lookahead checks, and real cross-sectional backtesting already work. Two core implementation stages remain before the project can run a non-stub quantitative analysis loop: real statistical tests and Markdown report generation. Explicit candidate registration is the third remaining stage for the complete first-stage MVP.
 
-Stage 2, the daily price-data `LookaheadGuard` MVP, is complete. The next development task is Stage 3, the real daily cross-sectional `BacktestAgent` MVP. A credible first real PG backtest should only be claimed after Stages 3 through 5 are complete and verified together.
+Stages 2 and 3 are complete. The next development task is Stage 4, the real `StatAgent` MVP. A credible first real PG backtest should only be claimed after Stages 3 through 5 are complete and verified together.
 
 ## Important Research Limitations
 
@@ -177,6 +177,8 @@ Acceptance:
 - Backtest does not run when audit has a failed blocker.
 
 ## Stage 3: Real BacktestAgent MVP
+
+Status: completed on 2026-07-01. Verification: full test suite passed.
 
 Goal: use `factor_input.json` and `factor_values.json` to calculate first real daily cross-sectional factor metrics.
 
