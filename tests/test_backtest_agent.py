@@ -3,6 +3,8 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import pytest
+
 from quant_research.agents import BacktestAgent
 from quant_research.orchestration import AgentContext, AgentStatus
 from quant_research.schemas import Severity
@@ -52,6 +54,16 @@ def valid_artifact_paths(tmpdir):
     }
 
 
+class EngineThatMustNotRun:
+    def __init__(self):
+        self.called = False
+
+    def run(self, **kwargs):
+        del kwargs
+        self.called = True
+        raise AssertionError("engine must not run for mismatched research artifacts")
+
+
 def test_backtest_agent_writes_real_result_schema():
     with TemporaryDirectory() as tmpdir:
         result = BacktestAgent().run(context_with_artifacts(tmpdir, valid_artifact_paths(tmpdir)))
@@ -93,3 +105,24 @@ def test_backtest_agent_blocks_lookahead_blocker():
     assert result.status == AgentStatus.BLOCKED
     assert result.issues[0].field == "lookahead.fixture"
     assert "leak" in result.issues[0].message
+
+
+@pytest.mark.parametrize(
+    "artifact_name",
+    ["factor_values", "backtest_prices", "lookahead_report"],
+)
+def test_backtest_agent_blocks_mismatched_artifact_research_id_before_engine_execution(artifact_name):
+    with TemporaryDirectory() as tmpdir:
+        paths = valid_artifact_paths(tmpdir)
+        artifact_path = Path(paths[artifact_name])
+        payload = json.loads(artifact_path.read_text(encoding="utf-8"))
+        payload["research_id"] = "research-other"
+        write_json(artifact_path, payload)
+        engine = EngineThatMustNotRun()
+
+        result = BacktestAgent(engine=engine).run(context_with_artifacts(tmpdir, paths))
+
+    assert result.status == AgentStatus.BLOCKED
+    assert result.issues[0].field == f"backtest.{artifact_name}.research_id"
+    assert "research-other" in result.issues[0].message
+    assert engine.called is False

@@ -22,19 +22,31 @@ class BacktestAgent(BaseAgent):
             artifact_paths = {}
 
         factor_values, issue = _load_schema_artifact(
-            artifact_paths, "factor_values", FactorValueSchema, "backtest.factor_values"
+            artifact_paths,
+            "factor_values",
+            FactorValueSchema,
+            "backtest.factor_values",
+            context.research_id,
         )
         if issue is not None:
             return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=(issue,))
 
         backtest_prices, issue = _load_schema_artifact(
-            artifact_paths, "backtest_prices", BacktestPriceSchema, "backtest.backtest_prices"
+            artifact_paths,
+            "backtest_prices",
+            BacktestPriceSchema,
+            "backtest.backtest_prices",
+            context.research_id,
         )
         if issue is not None:
             return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=(issue,))
 
         lookahead_report, issue = _load_schema_artifact(
-            artifact_paths, "lookahead_report", LookaheadReportSchema, "backtest.lookahead_report"
+            artifact_paths,
+            "lookahead_report",
+            LookaheadReportSchema,
+            "backtest.lookahead_report",
+            context.research_id,
         )
         if issue is not None:
             return AgentResult(stage=self.name, status=AgentStatus.BLOCKED, issues=(issue,))
@@ -89,6 +101,7 @@ def _load_schema_artifact(
     artifact_name: str,
     schema_cls: type,
     issue_field: str,
+    expected_research_id: str,
 ) -> tuple[Any, ValidationIssue | None]:
     path = artifact_paths.get(artifact_name)
     if not isinstance(path, str) or not path:
@@ -102,6 +115,11 @@ def _load_schema_artifact(
     if validation.has_blockers:
         first_issue = validation.issues[0]
         return None, _blocker(f"{issue_field}.{first_issue.field}", first_issue.message)
+    if artifact.research_id != expected_research_id:
+        return None, _blocker(
+            f"{issue_field}.research_id",
+            f"{artifact_name} research_id {artifact.research_id!r} does not match {expected_research_id!r}",
+        )
     return artifact, None
 
 

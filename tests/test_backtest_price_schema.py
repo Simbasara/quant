@@ -85,3 +85,37 @@ def test_backtest_price_schema_blocks_empty_rows():
     payload = {**valid_payload(), "rows": []}
 
     assert "rows" in fields_for(payload)
+
+
+def test_backtest_price_schema_blocks_duplicate_date_asset_rows():
+    payload = valid_payload()
+    payload["rows"].append(dict(payload["rows"][0]))
+
+    assert "rows[3]" in fields_for(payload)
+
+
+def test_backtest_price_schema_blocks_row_date_outside_calendar():
+    payload = valid_payload()
+    payload["rows"][0] = {**payload["rows"][0], "date": "2024-01-01"}
+
+    assert "rows[0].date" in fields_for(payload)
+
+
+def test_backtest_price_schema_requires_requested_end_date_in_calendar():
+    payload = valid_payload()
+    payload["calendar_dates"].remove(payload["requested_end_date"])
+
+    assert "requested_end_date" in fields_for(payload)
+
+
+def test_backtest_price_schema_requires_buffer_end_date_in_calendar():
+    payload = valid_payload()
+    payload["calendar_dates"].remove(payload["buffer_end_date"])
+
+    assert "buffer_end_date" in fields_for(payload)
+
+
+def test_backtest_price_schema_allows_non_trading_start_date():
+    payload = {**valid_payload(), "start_date": "2024-01-01"}
+
+    assert BacktestPriceSchema.from_dict(payload).validate().passed

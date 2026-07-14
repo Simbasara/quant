@@ -525,6 +525,29 @@ def test_orchestrator_passes_postgres_factor_input_artifact_to_python_factor_age
             },
         }
     )
+    calendar_rows = [
+        {"trade_date": "20241231"},
+        {"trade_date": "20250102"},
+        {"trade_date": "20250103"},
+        {"trade_date": "20250106"},
+        {"trade_date": "20250107"},
+        {"trade_date": "20250108"},
+        {"trade_date": "20250109"},
+        {"trade_date": "20250110"},
+        {"trade_date": "20250113"},
+        {"trade_date": "20250114"},
+        {"trade_date": "20250115"},
+        {"trade_date": "20250116"},
+        {"trade_date": "20250117"},
+        {"trade_date": "20250120"},
+        {"trade_date": "20250121"},
+        {"trade_date": "20250122"},
+        {"trade_date": "20250123"},
+        {"trade_date": "20250124"},
+        {"trade_date": "20250127"},
+        {"trade_date": "20250128"},
+        {"trade_date": "20250129"},
+    ]
     connection = FakeConnection(
         result_queue=[
             [
@@ -534,29 +557,8 @@ def test_orchestrator_passes_postgres_factor_input_artifact_to_python_factor_age
                     close=Decimal("10.50"),
                 )
             ],
-            [
-                {"trade_date": "20241231"},
-                {"trade_date": "20250102"},
-                {"trade_date": "20250103"},
-                {"trade_date": "20250106"},
-                {"trade_date": "20250107"},
-                {"trade_date": "20250108"},
-                {"trade_date": "20250109"},
-                {"trade_date": "20250110"},
-                {"trade_date": "20250113"},
-                {"trade_date": "20250114"},
-                {"trade_date": "20250115"},
-                {"trade_date": "20250116"},
-                {"trade_date": "20250117"},
-                {"trade_date": "20250120"},
-                {"trade_date": "20250121"},
-                {"trade_date": "20250122"},
-                {"trade_date": "20250123"},
-                {"trade_date": "20250124"},
-                {"trade_date": "20250127"},
-                {"trade_date": "20250128"},
-                {"trade_date": "20250129"},
-            ],
+            calendar_rows,
+            list(calendar_rows),
             [
                 make_daily_row(
                     ts_code="000001.SZ",
@@ -606,7 +608,29 @@ def test_orchestrator_passes_postgres_factor_input_artifact_to_python_factor_age
         backtest_prices = json.loads(Path(result.artifact_paths["backtest_prices"]).read_text())
         assert backtest_prices["requested_end_date"] == "2024-12-31"
         assert backtest_prices["buffer_end_date"] == "2025-01-29"
-        assert backtest_prices["calendar_dates"] == ["2024-01-01", "2024-12-31", "2025-01-29"]
+        assert backtest_prices["calendar_dates"] == [
+            "2024-12-31",
+            "2025-01-02",
+            "2025-01-03",
+            "2025-01-06",
+            "2025-01-07",
+            "2025-01-08",
+            "2025-01-09",
+            "2025-01-10",
+            "2025-01-13",
+            "2025-01-14",
+            "2025-01-15",
+            "2025-01-16",
+            "2025-01-17",
+            "2025-01-20",
+            "2025-01-21",
+            "2025-01-22",
+            "2025-01-23",
+            "2025-01-24",
+            "2025-01-27",
+            "2025-01-28",
+            "2025-01-29",
+        ]
         assert [row["date"] for row in backtest_prices["rows"]] == ["2024-12-31", "2025-01-29"]
 
         factor_values = json.loads(Path(result.artifact_paths["factor_values"]).read_text())
@@ -614,16 +638,20 @@ def test_orchestrator_passes_postgres_factor_input_artifact_to_python_factor_age
         assert factor_values["rows"][0]["factor_value"] == 0.05
         assert factor_values["rows"][0]["metadata"]["source"] == "python_factor_agent_fixture"
 
-    assert len(connection.executed) == 3
+    assert len(connection.executed) == 4
     assert "FROM fact_stock_daily" in connection.executed[0][0]
     assert "SELECT DISTINCT trade_date" in connection.executed[1][0]
     assert connection.executed[1][1] == {
-        "asset_ids": ["000001.SZ"],
         "start_date": "20241231",
         "limit": 21,
     }
-    assert "FROM fact_stock_daily" in connection.executed[2][0]
+    assert "SELECT DISTINCT trade_date" in connection.executed[2][0]
     assert connection.executed[2][1] == {
+        "start_date": "20240101",
+        "end_date": "20250129",
+    }
+    assert "FROM fact_stock_daily" in connection.executed[3][0]
+    assert connection.executed[3][1] == {
         "asset_ids": ["000001.SZ"],
         "start_date": "20240101",
         "end_date": "20250129",

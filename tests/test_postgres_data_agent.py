@@ -93,6 +93,7 @@ def test_asset_universe_happy_path_reads_daily_rows_and_returns_factor_input():
         result_queue=[
             [make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0"))],
             [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
             [
                 make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
                 make_daily_row(ts_code="000001.SZ", trade_date="20240103", close=Decimal("11.0")),
@@ -105,7 +106,7 @@ def test_asset_universe_happy_path_reads_daily_rows_and_returns_factor_input():
 
     assert factory.urls == ["postgresql://test/db"]
     assert result.status == AgentStatus.PASSED
-    assert len(connection.executed) == 3
+    assert len(connection.executed) == 4
     sql, params = connection.executed[0]
     assert "FROM fact_stock_daily" in sql
     assert params["asset_ids"] == ["000001.SZ"]
@@ -138,6 +139,7 @@ def test_connection_lifecycle_does_not_use_context_manager_or_commit_and_closes(
     connection = LifecycleRecordingConnection(
         result_queue=[
             [make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0"))],
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
             [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
             [
                 make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
@@ -186,6 +188,7 @@ def test_index_universe_happy_path_preserves_warning_in_issues_and_quality_check
             index_rows,
             daily_rows,
             [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
             [
                 make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
                 make_daily_row(ts_code="000002.SZ", trade_date="20240102", close=Decimal("20.0")),
@@ -209,7 +212,7 @@ def test_index_universe_happy_path_preserves_warning_in_issues_and_quality_check
     ).run(make_context(config))
 
     assert result.status == AgentStatus.PASSED
-    assert len(connection.executed) == 4
+    assert len(connection.executed) == 5
     assert "FROM dim_index_weight" in connection.executed[0][0]
     assert "FROM fact_stock_daily" in connection.executed[1][0]
 
@@ -233,6 +236,7 @@ def test_low_coverage_quality_warning_is_returned_as_agent_issue():
         result_queue=[
             index_rows,
             daily_rows,
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
             [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
             [
                 make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
@@ -292,6 +296,7 @@ def test_empty_daily_rows_block_with_data_quality_issue():
         result_queue=[
             [],
             [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
             [],
         ]
     )
@@ -326,6 +331,7 @@ def test_postgres_data_agent_emits_backtest_prices_with_forward_buffer():
     connection = FakeConnection(
         result_queue=[
             [make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0"))],
+            [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
             [{"trade_date": "20240102"}, {"trade_date": "20240103"}],
             [
                 make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),

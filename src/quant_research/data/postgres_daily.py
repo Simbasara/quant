@@ -36,13 +36,20 @@ WHERE trade_date >= %(start_date)s
 ORDER BY trade_date, ts_code
 """
 
+BACKTEST_BUFFER_CALENDAR_SQL = """
+SELECT DISTINCT trade_date
+FROM fact_stock_daily
+WHERE trade_date >= %(start_date)s
+ORDER BY trade_date
+LIMIT %(limit)s
+"""
+
 BACKTEST_CALENDAR_SQL = """
 SELECT DISTINCT trade_date
 FROM fact_stock_daily
 WHERE trade_date >= %(start_date)s
-  AND ts_code = ANY(%(asset_ids)s)
+  AND trade_date <= %(end_date)s
 ORDER BY trade_date
-LIMIT %(limit)s
 """
 
 
@@ -145,15 +152,14 @@ class PostgresDailyBarReader:
             raise ValueError(f"max_horizon must be a positive integer: {max_horizon!r}")
 
         normalized_asset_ids = list(asset_ids)
-        _iso_to_tushare_date(start_date)
+        start_tushare = _iso_to_tushare_date(start_date)
         requested_end_tushare = _iso_to_tushare_date(requested_end_date)
         calendar_limit = max_horizon + 1
 
         with self.connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
-                BACKTEST_CALENDAR_SQL,
+                BACKTEST_BUFFER_CALENDAR_SQL,
                 {
-                    "asset_ids": normalized_asset_ids,
                     "start_date": requested_end_tushare,
                     "limit": calendar_limit,
                 },
@@ -173,13 +179,18 @@ class PostgresDailyBarReader:
             )
 
         buffer_end_date = calendar_buffer[max_horizon]
+        with self.connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(
+                BACKTEST_CALENDAR_SQL,
+                {
+                    "start_date": start_tushare,
+                    "end_date": _iso_to_tushare_date(buffer_end_date),
+                },
+            )
+            calendar_rows = cursor.fetchall()
+
+        calendar_dates = [_parse_tushare_date(row["trade_date"]).isoformat() for row in calendar_rows]
         rows = self.fetch_daily_bars(normalized_asset_ids, start_date, buffer_end_date)
-        calendar_dates = sorted({row["date"] for row in rows})
-        if start_date not in calendar_dates:
-            calendar_dates.insert(0, start_date)
-        if buffer_end_date not in calendar_dates:
-            calendar_dates.append(buffer_end_date)
-        calendar_dates = sorted(set(calendar_dates))
 
         return {
             "schema_version": "1.0",

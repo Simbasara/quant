@@ -56,17 +56,31 @@ def _validate_calendar(value: object, issues: list[ValidationIssue]) -> list[str
     return parsed
 
 
-def _validate_rows(value: object, issues: list[ValidationIssue]) -> None:
+def _validate_rows(value: object, calendar_dates: set[str], issues: list[ValidationIssue]) -> None:
     if not isinstance(value, list) or not value:
         issues.append(blocker("rows", "rows must be a non-empty list"))
         return
+    seen_keys: set[tuple[str, str]] = set()
     for index, row in enumerate(value):
         prefix = f"rows[{index}]"
-        parse_iso_date(f"{prefix}.date", _mapping_value(row, "date"), issues)
-        _require_non_empty_string(f"{prefix}.asset_id", _mapping_value(row, "asset_id"), issues)
+        parsed_date = parse_iso_date(f"{prefix}.date", _mapping_value(row, "date"), issues)
+        asset_id = _mapping_value(row, "asset_id")
+        _require_non_empty_string(f"{prefix}.asset_id", asset_id, issues)
         _require_positive_finite_number(f"{prefix}.close", _mapping_value(row, "close"), issues)
         _require_non_empty_string(f"{prefix}.source", _mapping_value(row, "source"), issues)
         _require_non_empty_string(f"{prefix}.sync_batch_id", _mapping_value(row, "sync_batch_id"), issues)
+
+        if parsed_date is None:
+            continue
+        row_date = parsed_date.isoformat()
+        if row_date not in calendar_dates:
+            issues.append(blocker(f"{prefix}.date", f"{prefix}.date must be present in calendar_dates"))
+        if not isinstance(asset_id, str) or asset_id == "":
+            continue
+        key = (row_date, asset_id)
+        if key in seen_keys:
+            issues.append(blocker(prefix, f"duplicate price row for date={row_date}, asset_id={asset_id}"))
+        seen_keys.add(key)
 
 
 @dataclass(frozen=True)
@@ -114,11 +128,16 @@ class BacktestPriceSchema:
         requested_end = parse_iso_date("requested_end_date", self.requested_end_date, issues)
         buffer_end = parse_iso_date("buffer_end_date", self.buffer_end_date, issues)
         _require_positive_int("max_horizon", self.max_horizon, issues)
-        _validate_calendar(self.calendar_dates, issues)
-        _validate_rows(self.rows, issues)
+        calendar_dates = _validate_calendar(self.calendar_dates, issues)
+        calendar_date_set = set(calendar_dates)
+        _validate_rows(self.rows, calendar_date_set, issues)
 
         if start is not None and requested_end is not None and start > requested_end:
             issues.append(blocker("date_range", "start_date must be on or before requested_end_date"))
         if requested_end is not None and buffer_end is not None and buffer_end < requested_end:
             issues.append(blocker("buffer_end_date", "buffer_end_date must be on or after requested_end_date"))
+        if requested_end is not None and requested_end.isoformat() not in calendar_date_set:
+            issues.append(blocker("requested_end_date", "requested_end_date must be present in calendar_dates"))
+        if buffer_end is not None and buffer_end.isoformat() not in calendar_date_set:
+            issues.append(blocker("buffer_end_date", "buffer_end_date must be present in calendar_dates"))
         return ValidationResult(tuple(issues))

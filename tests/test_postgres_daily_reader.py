@@ -147,7 +147,12 @@ def test_fetch_backtest_prices_extends_to_trading_day_buffer():
         make_daily_row(ts_code="000001.SZ", trade_date="20240103", close=Decimal("11.0")),
         make_daily_row(ts_code="000001.SZ", trade_date="20240104", close=Decimal("12.0")),
     ]
-    connection = RecordingConnection(result_queue=[[{"trade_date": "20240102"}, {"trade_date": "20240103"}, {"trade_date": "20240104"}], rows])
+    calendar_rows = [
+        {"trade_date": "20240102"},
+        {"trade_date": "20240103"},
+        {"trade_date": "20240104"},
+    ]
+    connection = RecordingConnection(result_queue=[calendar_rows, calendar_rows, rows])
 
     result = PostgresDailyBarReader(connection).fetch_backtest_prices(
         ("000001.SZ",), "2024-01-02", "2024-01-02", 2, "research-001"
@@ -160,6 +165,44 @@ def test_fetch_backtest_prices_extends_to_trading_day_buffer():
     assert result["calendar_dates"] == ["2024-01-02", "2024-01-03", "2024-01-04"]
     assert result["rows"][0]["close"] == 10.0
     assert set(result["rows"][0]) == {"date", "asset_id", "close", "source", "sync_batch_id"}
+    assert connection.executed[0][1] == {"start_date": "20240102", "limit": 3}
+    assert connection.executed[1][1] == {"start_date": "20240102", "end_date": "20240104"}
+
+
+def test_fetch_backtest_prices_preserves_calendar_day_without_selected_asset_prices():
+    rows = [
+        make_daily_row(ts_code="000001.SZ", trade_date="20240102", close=Decimal("10.0")),
+        make_daily_row(ts_code="000001.SZ", trade_date="20240104", close=Decimal("12.0")),
+    ]
+    full_calendar = [
+        {"trade_date": "20240102"},
+        {"trade_date": "20240103"},
+        {"trade_date": "20240104"},
+    ]
+    connection = RecordingConnection(
+        result_queue=[
+            full_calendar,
+            full_calendar,
+            rows,
+        ]
+    )
+
+    result = PostgresDailyBarReader(connection).fetch_backtest_prices(
+        ("000001.SZ",), "2024-01-02", "2024-01-02", 2, "research-001"
+    )
+
+    assert result["calendar_dates"] == ["2024-01-02", "2024-01-03", "2024-01-04"]
+    assert {row["date"] for row in result["rows"]} == {"2024-01-02", "2024-01-04"}
+    factor_date_index = result["calendar_dates"].index("2024-01-02")
+    assert result["calendar_dates"][factor_date_index + 1] == "2024-01-03"
+    buffer_sql, buffer_params = connection.executed[0]
+    assert "SELECT DISTINCT trade_date" in buffer_sql
+    assert "ts_code" not in buffer_sql
+    assert buffer_params == {"start_date": "20240102", "limit": 3}
+    calendar_sql, calendar_params = connection.executed[1]
+    assert "SELECT DISTINCT trade_date" in calendar_sql
+    assert "ts_code" not in calendar_sql
+    assert calendar_params == {"start_date": "20240102", "end_date": "20240104"}
 
 
 def test_fetch_backtest_prices_rejects_missing_buffer_calendar():

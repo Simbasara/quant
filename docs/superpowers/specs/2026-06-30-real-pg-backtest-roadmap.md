@@ -188,7 +188,7 @@ Delivered calculations:
 - Daily IC and Rank IC by factor date.
 - IC mean, IC standard deviation, and ICIR.
 - Quantile group returns using configured group count.
-- Top-minus-bottom long-short returns.
+- High-minus-low and low-minus-high long-short returns.
 - Per-date coverage.
 - Turnover for the high-minus-low and low-minus-high portfolios when enough dates exist.
 
