@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from quant_research.agents import AuditAgent, PostgresDataAgent
+from quant_research.agents.stubs import BacktestAgent as StubBacktestAgent
 from quant_research.factors import FactorInputBundle, PythonFactorAgent
 from quant_research.orchestration import AgentResult, AgentStatus, BaseAgent, ResearchOrchestrator, RunStatus
 from quant_research.schemas import (
@@ -41,7 +42,7 @@ def valid_config() -> ResearchConfigSchema:
 
 def test_successful_run_writes_expected_artifacts():
     with TemporaryDirectory() as tmpdir:
-        result = ResearchOrchestrator(tmpdir).run(valid_config())
+        result = ResearchOrchestrator(tmpdir, backtest_agent=StubBacktestAgent()).run(valid_config())
 
         assert result.status == RunStatus.COMPLETED
         assert set(result.artifact_paths) == {
@@ -297,7 +298,11 @@ def test_non_blocking_agent_issues_are_persisted_without_stopping_run():
             )
 
     with TemporaryDirectory() as tmpdir:
-        result = ResearchOrchestrator(tmpdir, data_agent=WarningDataAgent()).run(valid_config())
+        result = ResearchOrchestrator(
+            tmpdir,
+            data_agent=WarningDataAgent(),
+            backtest_agent=StubBacktestAgent(),
+        ).run(valid_config())
 
         assert result.status == RunStatus.COMPLETED
         expected_issue = {
@@ -493,6 +498,7 @@ def test_orchestrator_runs_with_python_factor_agent_and_writes_real_factor_value
             tmpdir,
             data_agent=FactorInputDataAgent(),
             factor_agent=PythonFactorAgent(input_bundle=factor_input),
+            backtest_agent=StubBacktestAgent(),
         ).run(config)
 
         factor_values = json.loads(Path(result.artifact_paths["factor_values"]).read_text())
@@ -574,6 +580,7 @@ def test_orchestrator_passes_postgres_factor_input_artifact_to_python_factor_age
                 connection_factory=FakeConnectionFactory(connection),
             ),
             factor_agent=PythonFactorAgent(),
+            backtest_agent=StubBacktestAgent(),
         ).run(config)
 
         assert result.status == RunStatus.COMPLETED
