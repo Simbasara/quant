@@ -88,3 +88,130 @@ def test_engine_blocks_when_no_forward_pairs_exist():
             factor_values=factor_values(),
             backtest_prices=prices,
         )
+
+
+def multi_horizon_prices():
+    payload = backtest_prices().to_dict()
+    payload["max_horizon"] = 2
+    payload["buffer_end_date"] = "2024-01-05"
+    payload["calendar_dates"] = ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]
+    payload["rows"].extend(
+        [
+            {"date": "2024-01-05", "asset_id": "A", "close": 13.0, "source": "fixture", "sync_batch_id": "batch"},
+            {"date": "2024-01-05", "asset_id": "B", "close": 13.0, "source": "fixture", "sync_batch_id": "batch"},
+            {"date": "2024-01-05", "asset_id": "C", "close": 13.0, "source": "fixture", "sync_batch_id": "batch"},
+            {"date": "2024-01-05", "asset_id": "D", "close": 13.0, "source": "fixture", "sync_batch_id": "batch"},
+        ]
+    )
+    return BacktestPriceSchema.from_dict(payload)
+
+
+def test_engine_turnover_uses_one_rebalance_sequence_per_date_across_horizons():
+    result = CrossSectionalBacktestEngine().run(
+        research_id="research-001",
+        factor_name="toy",
+        forward_return_horizons=[1, 2],
+        group_count=2,
+        costs={},
+        factor_values=factor_values(),
+        backtest_prices=multi_horizon_prices(),
+    )
+
+    turnover = result.to_dict()["turnover"]
+    assert turnover == [
+        {"date": "2024-01-03", "portfolio": "high_minus_low", "value": 2.0},
+        {"date": "2024-01-03", "portfolio": "low_minus_high", "value": 2.0},
+    ]
+    assert result.to_dict()["summary_metrics"]["high_minus_low.turnover_mean"] == 2.0
+    assert result.to_dict()["summary_metrics"]["low_minus_high.turnover_mean"] == 2.0
+
+
+def constant_factor_values():
+    payload = factor_values().to_dict()
+    for row in payload["rows"]:
+        row["factor_value"] = 1.0
+    return FactorValueSchema.from_dict(payload)
+
+
+def test_engine_blocks_when_all_cross_sections_have_undefined_ic():
+    with pytest.raises(ValueError, match="no valid IC or Rank IC samples"):
+        CrossSectionalBacktestEngine().run(
+            research_id="research-001",
+            factor_name="toy",
+            forward_return_horizons=[1],
+            group_count=2,
+            costs={},
+            factor_values=constant_factor_values(),
+            backtest_prices=backtest_prices(),
+        )
+
+
+def mixed_factor_values():
+    payload = factor_values().to_dict()
+    payload["rows"].extend(
+        [
+            {**row, "factor_name": "other", "factor_value": -float(row["factor_value"])}
+            for row in payload["rows"]
+        ]
+    )
+    return FactorValueSchema.from_dict(payload)
+
+
+def test_engine_uses_only_the_requested_factor_rows():
+    engine = CrossSectionalBacktestEngine()
+    expected = engine.run(
+        research_id="research-001",
+        factor_name="toy",
+        forward_return_horizons=[1],
+        group_count=2,
+        costs={},
+        factor_values=factor_values(),
+        backtest_prices=backtest_prices(),
+    )
+    actual = engine.run(
+        research_id="research-001",
+        factor_name="toy",
+        forward_return_horizons=[1],
+        group_count=2,
+        costs={},
+        factor_values=mixed_factor_values(),
+        backtest_prices=backtest_prices(),
+    )
+
+    assert actual.to_dict() == expected.to_dict()
+
+
+def duplicate_factor_values():
+    payload = factor_values().to_dict()
+    payload["rows"].append(dict(payload["rows"][0]))
+    return FactorValueSchema.from_dict(payload)
+
+
+def test_engine_blocks_duplicate_selected_factor_rows():
+    with pytest.raises(ValueError, match="duplicate factor rows"):
+        CrossSectionalBacktestEngine().run(
+            research_id="research-001",
+            factor_name="toy",
+            forward_return_horizons=[1],
+            group_count=2,
+            costs={},
+            factor_values=duplicate_factor_values(),
+            backtest_prices=backtest_prices(),
+        )
+
+
+@pytest.mark.parametrize("invalid_value", [float("nan"), float("inf"), float("-inf")])
+def test_engine_blocks_non_finite_selected_factor_values(invalid_value):
+    payload = factor_values().to_dict()
+    payload["rows"][0]["factor_value"] = invalid_value
+
+    with pytest.raises(ValueError, match="non-finite factor value"):
+        CrossSectionalBacktestEngine().run(
+            research_id="research-001",
+            factor_name="toy",
+            forward_return_horizons=[1],
+            group_count=2,
+            costs={},
+            factor_values=FactorValueSchema.from_dict(payload),
+            backtest_prices=backtest_prices(),
+        )

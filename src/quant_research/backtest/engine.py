@@ -26,9 +26,7 @@ class CrossSectionalBacktestEngine:
             for row in backtest_prices.rows
             if isinstance(row, dict)
         }
-        factors_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for row in factor_values.to_dict()["rows"]:
-            factors_by_date[row["date"]].append(row)
+        factors_by_date = _selected_factor_rows(factor_values, factor_name)
 
         ic_series = []
         rank_ic_series = []
@@ -52,9 +50,12 @@ class CrossSectionalBacktestEngine:
                 asset for (price_date, asset), _close in prices.items() if price_date == date
             }
             factor_rows = factors_by_date[date]
-            factor_count = len(
-                [row for row in factor_rows if (date, row["asset_id"]) in prices]
-            )
+            portfolio_rows = [
+                row
+                for row in factor_rows
+                if (date, row["asset_id"]) in prices
+            ]
+            factor_count = len(portfolio_rows)
             if current_assets:
                 coverage.append(
                     {
@@ -63,6 +64,27 @@ class CrossSectionalBacktestEngine:
                         "factor_count": factor_count,
                         "coverage": factor_count / len(current_assets),
                     }
+                )
+
+            if len(portfolio_rows) >= group_count:
+                portfolio_groups = _assign_groups(portfolio_rows, group_count)
+                low_group = 1
+                high_group = group_count
+                portfolios_by_direction["high_minus_low"].append(
+                    (
+                        date,
+                        _portfolio_weights(
+                            portfolio_groups[high_group], portfolio_groups[low_group]
+                        ),
+                    )
+                )
+                portfolios_by_direction["low_minus_high"].append(
+                    (
+                        date,
+                        _portfolio_weights(
+                            portfolio_groups[low_group], portfolio_groups[high_group]
+                        ),
+                    )
                 )
 
             for horizon in forward_return_horizons:
@@ -74,17 +96,20 @@ class CrossSectionalBacktestEngine:
                     continue
 
                 cross_section = []
-                for row in factor_rows:
+                for row in portfolio_rows:
                     asset_id = row["asset_id"]
-                    current_close = prices.get((date, asset_id))
+                    current_close = prices[(date, asset_id)]
                     target_close = prices.get((target_date, asset_id))
-                    if current_close is None or target_close is None:
+                    if target_close is None:
                         continue
+                    forward_return = target_close / current_close - 1.0
+                    if not math.isfinite(forward_return):
+                        raise ValueError("non-finite forward return")
                     cross_section.append(
                         {
                             "asset_id": asset_id,
-                            "factor_value": float(row["factor_value"]),
-                            "forward_return": target_close / current_close - 1.0,
+                            "factor_value": row["factor_value"],
+                            "forward_return": forward_return,
                         }
                     )
                 if not cross_section:
@@ -160,17 +185,13 @@ class CrossSectionalBacktestEngine:
                         },
                     ]
                 )
-                portfolios_by_direction["high_minus_low"].append(
-                    (date, _portfolio_weights(groups[high_group], groups[low_group]))
-                )
-                portfolios_by_direction["low_minus_high"].append(
-                    (date, _portfolio_weights(groups[low_group], groups[high_group]))
-                )
 
         if valid_pair_count == 0:
             raise ValueError("no valid forward return pairs")
-        if not ic_series and not group_returns:
-            raise ValueError("no valid cross-sections remain for requested horizons")
+        if not ic_series or not rank_ic_series:
+            raise ValueError("no valid IC or Rank IC samples")
+        if not group_returns:
+            raise ValueError("no valid group return samples")
 
         for direction, dated_weights in portfolios_by_direction.items():
             turnover.extend(_turnover_rows(direction, dated_weights))
@@ -205,6 +226,41 @@ class CrossSectionalBacktestEngine:
                 "warnings": warnings,
             }
         )
+
+
+def _selected_factor_rows(
+    factor_values: FactorValueSchema, factor_name: str
+) -> dict[str, list[dict[str, Any]]]:
+    factors_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    seen_date_assets: set[tuple[str, str]] = set()
+
+    for row in factor_values.to_dict()["rows"]:
+        if row["factor_name"] != factor_name:
+            continue
+
+        date = row["date"]
+        asset_id = row["asset_id"]
+        date_asset = (date, asset_id)
+        if date_asset in seen_date_assets:
+            raise ValueError("duplicate factor rows")
+
+        factor_value = row["factor_value"]
+        if (
+            isinstance(factor_value, bool)
+            or not isinstance(factor_value, int | float)
+            or not math.isfinite(float(factor_value))
+        ):
+            raise ValueError("non-finite factor value")
+
+        seen_date_assets.add(date_asset)
+        factors_by_date[date].append(
+            {
+                **row,
+                "factor_value": float(factor_value),
+            }
+        )
+
+    return factors_by_date
 
 
 def _target_date(calendar: list[str], date: str, horizon: int) -> str | None:
