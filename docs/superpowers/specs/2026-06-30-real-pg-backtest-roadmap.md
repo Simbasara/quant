@@ -43,12 +43,12 @@ Current test baseline after Stage 1:
 
 ## Current Boundary
 
-The project can already read real PostgreSQL data, generate real Python factor values, and block obvious daily price-data lookahead leaks.
+The project can read real PostgreSQL data, generate real Python factor values, block obvious daily price-data lookahead leaks, and calculate real daily cross-sectional backtest metrics.
 
-The project cannot yet claim a real quantitative analysis and backtest loop, because the downstream execution stages are still stubs:
+The project cannot yet claim a complete real quantitative analysis loop because statistical testing, Markdown report generation, and candidate registration remain stubbed or unimplemented:
 
 - `AuditAgent` runs the real daily price-data `LookaheadGuard` and persists its report before the orchestrator evaluates blockers.
-- `BacktestAgent` is a deterministic stub and does not calculate IC, Rank IC, group returns, long-short returns, turnover, or net value.
+- `BacktestAgent` runs the real daily cross-sectional engine and calculates IC, Rank IC, group returns, long-short returns, coverage, and turnover where sufficient data exists.
 - `StatAgent` is a deterministic stub and does not run t-tests, monotonicity checks, robustness checks, or multiple-test warnings.
 - `ReportAgent` writes a manifest-shaped artifact but does not render a formal Markdown research report.
 - There is no real `RegistryAgent` for candidate factor registration.
@@ -60,7 +60,7 @@ The project cannot yet claim a real quantitative analysis and backtest loop, bec
 
 Real PostgreSQL reads, Python factor calculation, daily price-data lookahead checks, and real cross-sectional backtesting already work. Two core implementation stages remain before the project can run a non-stub quantitative analysis loop: real statistical tests and Markdown report generation. Explicit candidate registration is the third remaining stage for the complete first-stage MVP.
 
-Stages 2 and 3 are complete. The next development task is Stage 4, the real `StatAgent` MVP. A credible first real PG backtest should only be claimed after Stages 3 through 5 are complete and verified together.
+Stages 2 and 3 are complete. The next development task is Stage 4, the real `StatAgent` MVP. A credible first complete PG research loop should only be claimed after Stages 4 and 5 are complete and verified together.
 
 ## Important Research Limitations
 
@@ -74,20 +74,20 @@ The first real PG backtest slice must state these limitations in every report an
 
 ## Recommended Next Route
 
-Use a gate-first research loop route. Do not expand all data sources before the first real research loop works.
+Use a gate-first research loop route. Do not expand all data sources before the remaining real research loop stages work.
 
 Recommended route:
 
 ```text
 1. Strict downstream schemas (completed 2026-06-30)
 2. Real LookaheadGuard MVP (completed 2026-06-30)
-3. Real BacktestAgent MVP
+3. Real BacktestAgent MVP (completed 2026-07-01)
 4. Real StatAgent MVP
 5. Markdown ReportAgent MVP
 6. Candidate RegistryAgent MVP
 ```
 
-This route is preferred because the database and factor execution path already exist. The largest current gap is the non-stub research evaluation path.
+This route is preferred because the database, factor execution, and real backtesting path already exist. The largest current gap is the real statistical evaluation and subsequent reporting path.
 
 ## Stage 1: Downstream Schema Contracts
 
@@ -180,9 +180,9 @@ Acceptance:
 
 Status: completed on 2026-07-01. Verification: full test suite passed.
 
-Goal: use `factor_input.json` and `factor_values.json` to calculate first real daily cross-sectional factor metrics.
+Delivered: the real `BacktestAgent` uses `factor_input.json`, `factor_values.json`, and `backtest_prices.json` to calculate daily cross-sectional factor metrics.
 
-Minimum calculations:
+Delivered calculations:
 
 - Forward returns for configured horizons, first using close-to-forward-close returns.
 - Daily IC and Rank IC by factor date.
@@ -200,7 +200,7 @@ Explicit first-slice assumptions:
 - Do not use historical index membership reconstruction.
 - Do not use industry or market-cap neutralization unless those inputs are available.
 
-Acceptance:
+Completion evidence:
 
 - A real `backtest_result.json` is produced without `stub=true`.
 - IC and Rank IC series have date-indexed entries.
@@ -312,12 +312,12 @@ run_state.json
 
 ## Execution Order
 
-Implement in this order:
+Completed work and next implementation order:
 
-1. Add downstream schemas and tests.
-2. Replace `AuditAgent` with a real daily price-data `LookaheadGuard` implementation.
-3. Replace `BacktestAgent` with a real daily cross-sectional factor backtest implementation.
-4. Replace `StatAgent` with real statistical tests.
+1. Add downstream schemas and tests (completed 2026-06-30).
+2. Replace `AuditAgent` with a real daily price-data `LookaheadGuard` implementation (completed 2026-06-30).
+3. Replace `BacktestAgent` with a real daily cross-sectional factor backtest implementation (completed 2026-07-01).
+4. Next: replace `StatAgent` with real statistical tests.
 5. Replace `ReportAgent` manifest-only behavior with Markdown rendering.
 6. Add explicit candidate registry write support.
 
